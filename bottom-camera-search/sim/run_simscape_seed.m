@@ -24,7 +24,7 @@ function out = run_simscape_seed(seed, T_max, outfile)
     evalin('base', 'VehicleParameters');
     mdl = 'HornetXII_Challenge';
     open_system(mdl);
-    build_blocks(mdl);
+    build_mission_blocks(mdl);
     mlog('reset');
     out = sim(mdl, 'StopTime', num2str(T_max));
     mlog('write', outfile);
@@ -33,48 +33,4 @@ function out = run_simscape_seed(seed, T_max, outfile)
             out.SimulationMetadata.ExecutionInfo.StopEvent, size(m,1), ...
             strjoin(string(unique(m(:,end))), ', '));
     close_system(mdl, 0);
-end
-
-function build_blocks(mdl)
-    for b = {'EtaToVec','PosSel','DotToVec','VelSel','CamMux','Camera', ...
-             'MisMux','Mission','MisDemux','delaySt'}
-        p = [mdl '/' b{1}];
-        if ~isempty(find_system(mdl,'SearchDepth',1,'Name',b{1}))
-            delete_block(p);
-        end
-    end
-    lh = get_param([mdl '/Constant1'],'LineHandles');
-    delete_line(lh.Outport);
-
-    add_block('built-in/BusToVector', [mdl '/EtaToVec']);
-    add_block('simulink/Signal Routing/Demux', [mdl '/PosSel'], 'Outputs', '[3 3]');
-    add_block('simulink/Signal Routing/Mux', [mdl '/CamMux'], 'Inputs', '2');
-    add_block('simulink/User-Defined Functions/Interpreted MATLAB Function', [mdl '/Camera'], ...
-        'MATLABFcn', 'sim_camera_step(u(1:3), u(4:7))', ...
-        'OutputDimensions', '4', 'SampleTime', '0.1');
-    add_block('built-in/BusToVector', [mdl '/DotToVec']);
-    add_block('simulink/Signal Routing/Demux', [mdl '/VelSel'], 'Outputs', '[3 3]');
-    add_block('simulink/Signal Routing/Mux', [mdl '/MisMux'], 'Inputs', '5');
-    add_block('simulink/User-Defined Functions/Interpreted MATLAB Function', [mdl '/Mission'], ...
-        'MATLABFcn', 'mission_slx(u)', 'OutputDimensions', '65', 'SampleTime', '0.1');
-    add_block('simulink/Signal Routing/Demux', [mdl '/MisDemux'], 'Outputs', '[7 58]');
-    add_block('simulink/Discrete/Unit Delay', [mdl '/delaySt'], ...
-        'SampleTime', '0.1', 'InitialCondition', 'zeros(1,58)');
-
-    add_line(mdl, 'Simulator/3', 'EtaToVec/1');
-    add_line(mdl, 'EtaToVec/1', 'PosSel/1');
-    add_line(mdl, 'Simulator/4', 'DotToVec/1');
-    add_line(mdl, 'DotToVec/1', 'VelSel/1');
-    add_line(mdl, 'PosSel/1', 'CamMux/1');
-    add_line(mdl, 'Simulator/2', 'CamMux/2');
-    add_line(mdl, 'CamMux/1', 'Camera/1');
-    add_line(mdl, 'PosSel/1', 'MisMux/1');
-    add_line(mdl, 'Simulator/2', 'MisMux/2');
-    add_line(mdl, 'VelSel/1', 'MisMux/3');
-    add_line(mdl, 'Camera/1', 'MisMux/4');
-    add_line(mdl, 'delaySt/1', 'MisMux/5');
-    add_line(mdl, 'MisMux/1', 'Mission/1');
-    add_line(mdl, 'Mission/1', 'MisDemux/1');
-    add_line(mdl, 'MisDemux/1', 'Controller/1');
-    add_line(mdl, 'MisDemux/2', 'delaySt/1');
 end

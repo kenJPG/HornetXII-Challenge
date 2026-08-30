@@ -8,7 +8,7 @@ function y = mission_slx(u)
 %     y  = [setpoint(7); st(N)]                                 (7+N  x 1)
 %
 %   The 7-element setpoint replaces Constant1; the N-element state vector
-%   feeds a Unit Delay (initial zeros) back into the block.
+%   (N = 68) feeds a Unit Delay (initial zeros) back into the block.
 %
 %   Logs one row per tick to mlog channel 'm':
 %     [t, pos(3), vel(3), quat(4), det.valid, det.u, det.v, tgt(3), sp(3), mode]

@@ -1,10 +1,19 @@
-function check_committed()
+function check_committed(seed, outfile)
 %CHECK_COMMITTED  Run the committed HornetXII_Challenge.slx end to end.
-%   Exercises the Camera + Mission blocks as saved in the model (seed 2,
-%   300 s) and compares the result with the earlier scratch-built runs.
+%   Exercises the Camera + Mission blocks as saved in the model and reports
+%   the mission outcome.  check_committed(2) is the regression check; any
+%   seed works.
+%
+%   check_committed              seed 2, 300 s, out/run_seed2_committed.mat
+%   check_committed(seed)        custom seed
+%   check_committed(seed, file)  custom output file
     addpath('lib','src','sim');
     root = fileparts(fileparts(mfilename('fullpath')));
-    evalin('base','Environment.target.seed = 2;');
+    if nargin < 1 || isempty(seed), seed = 2; end
+    if nargin < 2 || isempty(outfile)
+        outfile = fullfile(root,'out', sprintf('run_seed%d_committed.mat', seed));
+    end
+    evalin('base', sprintf('Environment.target.seed = %d;', seed));
     evalin('base','VehicleParameters');
     mlog('reset');
     open_system(fullfile(root,'HornetXII_Challenge.slx'));
@@ -28,5 +37,5 @@ function check_committed()
     fprintf('  |pos-cube| = %.3f m, |tgt-cube| = %.3f m, speed = %.3f m/s\n', ...
         norm(pos(h,1:2)-cube.'), norm(tgt(h,1:2)-cube.'), norm(m(h,5:6)));
     % save this trace for comparison (do not clobber the deliverable file)
-    S = struct('m', m); save(fullfile(root,'out','run_seed2_committed.mat'), 'S');
+    S = struct('m', m); save(outfile, 'S');
 end

@@ -186,14 +186,103 @@ Verification after save (reopened model):
 `notes/model_edits.md` remains as the manual description; `tools/apply_mods.m` is the
 machine-applied source of truth and can rebuild a clean clone.
 
+## Harness fidelity + nadir weighting (second review round)
+
+The blow-by-blow lives in `notes/experiment_report.md`; this is the
+conclusions version.
+
+### Measured pitch gain
+From the committed-model logs (seeds 2, 19), SERVO-phase regression of pitch on
+horizontal acceleration: **pitch_gain = 1.87 deg/(m/s^2) = 0.033 rad per
+m/s^2**, R^2 = 0.55. The global fit is flat (R^2 ~ 0) because HOLD (still) and
+the initial dive (23 deg) swamp it; the SERVO phase is where the coupling
+shows. This is well below the expected 5-10 and is attenuation-biased low (10 Hz
+diff of a noisy velocity; the reverse-regression bound is unbounded). Accepted
+1.87 per review, with the acceptance test as arbiter.
+
+### Harness now exhibits attitude (Part 1)
+The point mass gained a steady-state pitch/roll model
+(`pitch = -pitch_gain*a_cmd(1)`, `roll = +pitch_gain*a_cmd(2)`,
+`src/eul_to_quat.m`) and a second-order underdamped horizontal plant
+(zeta 0.25, wn 2, `P.vmax_h` 0.3 -> 1.0). The P-only velocity command was
+closed-loop UNSTABLE on that plant (it broke the sweep entirely) — the real
+outer loop is a PD (audit sys_1323), so velocity feedback
+(`vd = speed_gain*err - kd*vel`) was added; kd sits near the stability boundary
+(1.1) because with the measured gain the coupling is marginal.
+
+**Part 1.3 acceptance:** pre-freeze (freeze disabled) seed 2 now sustains an
+oscillation — SERVO runs 15-300 s, never latches, |pos-tgt| peak 0.45 m
+(rms 0.26 m) vs the ±0.855 m measured in Simscape pre-freeze; the old level
+harness converges and latches. Amplitude is ~half of Simscape's: with a gain
+this small the estimation loop is only marginally unstable, which is itself the
+finding — the loop is highly sensitive to ~2 deg/(m/s^2), the case for Part 2.
+The pitch model is steady-state (no rotational dynamics), so it under-represents
+attitude transients — stated limitation.
+
+**Part 1.4 baseline (freeze re-enabled, 20 seeds):** 20/20, median 3.10 cm,
+mean 4.01, max 19.4 (old: 3.22 / 4.5 / 8.3). The median did NOT regress — the
+tail did. The harness became honest in the tail, not the median; the gate's
+worst seeds are also render-flakiness unstable (a re-run gave max 25.7).
+
+### Nadir gate -> inverse-variance weighting (Part 2)
+The gate's original justification (top-face parallax) no longer applies:
+`plane_z = 1.85` removed it (intercept 2.4 cm -> 0.3 cm). What remains is error
+amplification — off-nadir the ray travels ~1/cos(theta) further, so centroid and
+attitude errors scale by a longer lever; weight by the inverse variance,
+`w = cos^2(theta)`, zero parameters. Replaced the gate in `mission_step.m`; the
+freeze is now a weighted mean of the last 10, and `nbk` is a weighted count.
+
+**Part 2.1 (seeds 1-20):** 20/20, **median 2.91 cm, mean 3.22, max 7.78**
+vs the 1.4 baseline (3.10 / 4.01 / 19.4). Median barely moved; the tail
+collapsed. The tuned two-parameter form was NOT tried because 2.1 did not
+underperform (decision rule: only grid if 2.1 loses).
+
+**Part 2.3 holdout (seeds 21-40):** 20/20, median 5.19 cm, mean 4.77, max 8.02.
+Worse than tuning (2.91) — seed-set variation, not overfit: the form has zero
+fitted constants, and the max is unchanged. Reported as asked.
+
+### Part 3 — Simscape confirmation
+Seed 5 (not 2 or 19), 300 s, committed model, final weighting config:
+SWEEP->SERVO->HOLD, latched 144.4 s, frozen estimate 2.2 cm from truth,
+|pos-cube| 9.6 cm at latch, speed 1.2 cm/s. Offline improvement transferred to
+the plant; harness and model agree.
+
+### Model plumbing changes for the weighting
+Mission FSM state grew 58 -> 68 (weight buffer), so the Simulink Mission block
+is 75 wide and the Unit Delay is 68 (`sim/build_mission_blocks.m` is now the
+single builder, an idempotent ensure/in-place-update; `tools/apply_mods.m` calls
+it — it survives re-application, which the old delete+rebuild did not).
+
+---
+
 ## Final results
 
-- Offline sweep (statistics): 20/20 latch, median 3.2 cm, max 8.3 cm.
-- Two Simscape runs (existence proof), 300 s, 320×240: seed 2 (worst cluster, 8.3 cm
-  offline) and seed 19 (best, 1.4 cm offline). See out/.
+- Offline sweep (statistics), **current config (cos^2 weighting, attitude
+  harness)**: 20/20 latch, median 2.9 cm, max 7.8 cm (seeds 1-20); holdout
+  seeds 21-40: 20/20, median 5.2 cm, max 8.0 cm. Earlier gate config: median
+  3.2 cm, max 8.3 cm.
+- Simscape runs (existence proof), 300 s, 320x240: seed 2, seed 19 (deliverable,
+  gate config) and **seed 5 (weighting config, review round)** — all
+  SWEEP->SERVO->HOLD, frozen estimate within ~2.2 cm of truth.
 - No controller parameter was touched. The zeroed linear damping (audit L37) is
-  documented as the root cause of the near-hover ring and the reason the offline harness
-  diverges from the plant.
+  documented as the root cause of the near-hover ring and the reason the offline
+  harness diverges from the plant (now partially bridged by the attitude
+  harness in the second review round).
+
+### Reproduce (current config)
+
+```matlab
+addpath('sim');
+offline_sim(1:20, 600)          % tuning sweep -> out/sweep_offline.csv
+offline_sim(21:40, 600)         % holdout sweep
+acceptance_13                   % Part 1.3 pre-freeze acceptance traces/plots
+fit_pitch_gain                  % Part 0 pitch-gain fit -> out/experiments/
+make_experiment_plots           % experiment-report figures
+check_committed(5, 'out/run_seed5_confirm.mat')   % Simscape confirm, weighting
+```
+
+Experiment blow-by-blow, plots and dead ends: `notes/experiment_report.md` and
+`out/experiments/`.
 
 ## Simscape deliverable runs (seeds 2 and 19)
 

@@ -210,42 +210,66 @@ outer loop is a PD (audit sys_1323), so velocity feedback
 (`vd = speed_gain*err - kd*vel`) was added; kd sits near the stability boundary
 (1.1) because with the measured gain the coupling is marginal.
 
-**Part 1.3 acceptance:** pre-freeze (freeze disabled) seed 2 now sustains an
-oscillation — SERVO runs 15-300 s, never latches, |pos-tgt| peak 0.45 m
-(rms 0.26 m) vs the ±0.855 m measured in Simscape pre-freeze; the old level
-harness converges and latches. Amplitude is ~half of Simscape's: with a gain
-this small the estimation loop is only marginally unstable, which is itself the
-finding — the loop is highly sensitive to ~2 deg/(m/s^2), the case for Part 2.
-The pitch model is steady-state (no rotational dynamics), so it under-represents
-attitude transients — stated limitation.
+**Part 1.3 acceptance — FAILED.** Pre-freeze (freeze disabled) seed 2 sustains
+an oscillation (SERVO 15-300 s, never latches, peak 0.45 m under the
+deterministic renderer; the old level harness converges), but the harness does
+**not** reproduce the attitude-coupling mechanism: increasing pitch_gain 3 -> 5
+*reduced* the ring, which is a weakly-damped *plant* oscillation, and the
+estimate only wobbles ~5 cm against 5.41 m cumulative in the real SERVO. With
+the measured gain the coupling loop gain is ~0.17 (pitch_gain * lever *
+accel-per-error = 0.033 * 1.3 * 4) vs ~1.3 in Simscape — too weak to sustain.
+Restated as a FAIL per review; Part 2 stands anyway because Part 3 validated it
+on the real plant. The pitch model is steady-state (no rotational dynamics), so
+it under-represents attitude transients — stated limitation.
 
-**Part 1.4 baseline (freeze re-enabled, 20 seeds):** 20/20, median 3.10 cm,
-mean 4.01, max 19.4 (old: 3.22 / 4.5 / 8.3). The median did NOT regress — the
-tail did. The harness became honest in the tail, not the median; the gate's
-worst seeds are also render-flakiness unstable (a re-run gave max 25.7).
+**Part 1.4 baseline (freeze re-enabled, 20 seeds):** under the deterministic
+(print) renderer, **median 2.88 cm, mean 2.72, max 3.38**. (The getframe-era
+3.10 / 19.4 and a re-run's 25.7 were renderer noise — see Renderer
+non-determinism below.) The median did NOT regress vs the old 3.22 cm.
 
 ### Nadir gate -> inverse-variance weighting (Part 2)
 The gate's original justification (top-face parallax) no longer applies:
 `plane_z = 1.85` removed it (intercept 2.4 cm -> 0.3 cm). What remains is error
 amplification — off-nadir the ray travels ~1/cos(theta) further, so centroid and
 attitude errors scale by a longer lever; weight by the inverse variance,
-`w = cos^2(theta)`, zero parameters. Replaced the gate in `mission_step.m`; the
-freeze is now a weighted mean of the last 10, and `nbk` is a weighted count.
+`w = cos^2(theta)`. Replaced the gate in `mission_step.m`; the freeze is now a
+weighted mean of the last 10, and `nbk` is a weighted count.
 
-**Part 2.1 (seeds 1-20):** 20/20, **median 2.91 cm, mean 3.22, max 7.78**
-vs the 1.4 baseline (3.10 / 4.01 / 19.4). Median barely moved; the tail
-collapsed. The tuned two-parameter form was NOT tried because 2.1 did not
-underperform (decision rule: only grid if 2.1 loses).
+**Part 2.1 (seeds 1-20, print renderer):** weighting **20/20, median 2.97 cm,
+mean 2.98, max 3.96** vs the gate baseline under the same renderer (median
+2.88, max 3.38). **Gate and weighting are equivalent — the gate is marginally
+ahead.** The apparent Part 2 benefit under getframe (tail 19.4 -> 7.8 cm) was
+renderer noise; the gate is simply more sensitive to a single bad frame at the
+freeze. 2.2 grid skipped.
 
-**Part 2.3 holdout (seeds 21-40):** 20/20, median 5.19 cm, mean 4.77, max 8.02.
-Worse than tuning (2.91) — seed-set variation, not overfit: the form has zero
-fitted constants, and the max is unchanged. Reported as asked.
+**Part 2.3 holdout (seeds 21-40, print renderer):** weighting 20/20, median
+3.07, max 4.12; gate 20/20, median 2.88, max 3.29. On overfitting: "zero fitted
+constants" is wrong — plane_z, the freeze thresholds and the weight floor were
+chosen on seeds 1-20. The correct argument is distributional: the tuning median
+shifted (2.97 -> 3.07) while the max held (3.96 -> 4.12); overfitting inflates
+tails, and this tail did not move. Seed-set variation, not overfit.
+
+### Renderer non-determinism (correction #3)
+Same config gave 19.4 then 25.7 cm — the getframe instrument was unreliable. A
+frame-hash test (seed 2, 456 frames) found zero duplicates, so the failure is
+run-to-run OpenGL variance on borderline seeds, not stale frames. Switched
+`camera('render')` to `print(fig,'-RGBImage')` with `PaperPosition
+[0 0 w/100 h/100]` + `-r100` + a normalized axes (a pixel-sized axes leaves the
+OS title-bar strip in the print, widening the horizontal FOV ~2.3 px; plain
+print uses the paper size and resampling distorts ~1.4 px). Calibration held to
+sub-pixel (320x240 +0.3 px, 160x120 +0.1 px); determinism verified (seeds 2, 14
+give identical frame hashes and errors across runs). Under print, the old
+harness's bimodal split, the gate's 19-25 cm tail and the weighting's 7.8 cm
+tail all disappear — the measurement instrument was fabricating the tail that
+motivated Part 2.
 
 ### Part 3 — Simscape confirmation
 Seed 5 (not 2 or 19), 300 s, committed model, final weighting config:
 SWEEP->SERVO->HOLD, latched 144.4 s, frozen estimate 2.2 cm from truth,
-|pos-cube| 9.6 cm at latch, speed 1.2 cm/s. Offline improvement transferred to
-the plant; harness and model agree.
+|pos-cube| 9.6 cm at latch, speed 1.2 cm/s. This is what makes Part 2 stand:
+the weighting config is validated on the real plant (it does not show weighting
+beats gate on the plant — only that it works; given the offline equivalence
+under print, that is the honest claim).
 
 ### Model plumbing changes for the weighting
 Mission FSM state grew 58 -> 68 (weight buffer), so the Simulink Mission block
@@ -257,10 +281,12 @@ it — it survives re-application, which the old delete+rebuild did not).
 
 ## Final results
 
-- Offline sweep (statistics), **current config (cos^2 weighting, attitude
-  harness)**: 20/20 latch, median 2.9 cm, max 7.8 cm (seeds 1-20); holdout
-  seeds 21-40: 20/20, median 5.2 cm, max 8.0 cm. Earlier gate config: median
-  3.2 cm, max 8.3 cm.
+- Offline sweep (statistics), **deterministic print renderer, current config
+  (cos^2 weighting, attitude harness)**: seeds 1-20, 20/20, median 2.97 cm,
+  max 3.96 cm; holdout 21-40, 20/20, median 3.07 cm, max 4.12 cm. Gate baseline
+  is statistically indistinguishable (median 2.88, max 3.38 on both sets).
+  Under getframe the weighting appeared to win (median 2.9, max 7.8 vs gate's
+  25.7) — that tail was renderer noise.
 - Simscape runs (existence proof), 300 s, 320x240: seed 2, seed 19 (deliverable,
   gate config) and **seed 5 (weighting config, review round)** — all
   SWEEP->SERVO->HOLD, frozen estimate within ~2.2 cm of truth.
@@ -275,11 +301,16 @@ it — it survives re-application, which the old delete+rebuild did not).
 addpath('sim');
 offline_sim(1:20, 600)          % tuning sweep -> out/sweep_offline.csv
 offline_sim(21:40, 600)         % holdout sweep
-acceptance_13                   % Part 1.3 pre-freeze acceptance traces/plots
+acceptance_13                   % Part 1.3 pre-freeze traces (note: fails, see report)
 fit_pitch_gain                  % Part 0 pitch-gain fit -> out/experiments/
-make_experiment_plots           % experiment-report figures
+make_experiment_plots           % experiment-report figures (print renderer)
+diag_frames(2)                  % stale-frame hash check
+diag_determinism                % run-to-run determinism check
 check_committed(5, 'out/run_seed5_confirm.mat')   % Simscape confirm, weighting
 ```
+
+The renderer is now deterministic (`print` in `camera('render')`); getframe-era
+offline numbers are superseded by the print re-runs in the report.
 
 Experiment blow-by-blow, plots and dead ends: `notes/experiment_report.md` and
 `out/experiments/`.

@@ -26,11 +26,11 @@ function make_experiment_plots()
     set(gca,'FontSize',fs); grid on;
     saveas(gcf, fullfile(od,'oscillation_before_after.png'));
 
-    % ---- Plot 3: sorted per-seed error by config
-    oldT = load(fullfile(od,'sweep_old_1-20.mat'));          o = oldT.T.err_final_m;
-    gT   = load(fullfile(od,'sweep_baseline_gate_1-20.mat'));g = gT.T.err_final_m;
-    wT   = readtable(fullfile(od,'sweep_w21_1-20.csv'));     w = wT.err_final_m;
-    hT   = load(fullfile(od,'holdout_2139.mat'));            h = hT.T.err_final_m;
+    % ---- Plot 3: sorted per-seed error by config (print renderer, deterministic)
+    oldT = load(fullfile(od,'sweep_old_print_1-20.mat'));   o = oldT.T.err_final_m;
+    gT   = load(fullfile(od,'sweep_gate_print_1-20.mat'));  g = gT.T.err_final_m;
+    wT   = load(fullfile(od,'sweep_w21_print_1-20.mat'));   w = wT.T.err_final_m;
+    hT   = load(fullfile(od,'sweep_w21_print_21-40.mat'));  h = hT.T.err_final_m;
     figure('Visible','off','Color','w','Position',[100 100 700 430]);
     plot(sort(o),'o-','Color',[0.5 0.5 0.5],'LineWidth',1); hold on;
     plot(sort(g),'s-','Color',[0.85 0.6 0.1],'LineWidth',1);
@@ -59,9 +59,11 @@ function make_experiment_plots()
     saveas(gcf, fullfile(od,'weight_vs_offset.png'));
 
     % ---- Plot 5: tuning vs holdout per-seed
+    ws = load(fullfile(od,'sweep_w21_print_1-20.mat'));  w = ws.T.err_final_m;
+    hs = load(fullfile(od,'sweep_w21_print_21-40.mat')); h = hs.T.err_final_m;
     figure('Visible','off','Color','w','Position',[100 100 640 420]);
-    plot(wT.seed, w, 'b-o', 'LineWidth',1.2); hold on;
-    plot(hT.T.seed, h, 'g-^', 'LineWidth',1.2);
+    plot(ws.T.seed, w, 'b-o', 'LineWidth',1.2); hold on;
+    plot(hs.T.seed, h, 'g-^', 'LineWidth',1.2);
     xlabel('seed'); ylabel('final |estimate - cube| (m)');
     legend('tuning seeds 1-20','holdout seeds 21-40','Location','northwest');
     title(sprintf('Tuning vs holdout (median %.2f vs %.2f cm)', ...

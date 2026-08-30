@@ -55,10 +55,10 @@ function img = render(R_nc, t_n, K, scene)
         sc.key = scene_key(scene);
         sc.warmed = false;
     end
-    if ~sc.warmed                       % first frame after figure creation is
-        campos(sc.ax, [0 0 -5]);       % stale (OpenGL init) -- flush the
-        camtarget(sc.ax, [0 0 0]);     % renderer once and discard the frame.
-        drawnow; getframe(sc.ax);
+    if ~sc.warmed                       % warm the renderer once
+        campos(sc.ax, [0 0 -5]);
+        camtarget(sc.ax, [0 0 0]);
+        drawnow; print(sc.f, '-RGBImage');
         sc.warmed = true;
     end
     % NED z-down -> graphics z-up: negate the z component everywhere.
@@ -74,8 +74,14 @@ function img = render(R_nc, t_n, K, scene)
     camva(sc.ax, K.camva);
     camproj(sc.ax, 'perspective');
     drawnow
-    frm = getframe(sc.ax);
-    img = frm.cdata;
+    % print(fig,'-RGBImage') renders offscreen and deterministically;
+    % getframe read the on-screen framebuffer and could return a stale
+    % frame (diagnosed in the harness-fidelity review: same config gave
+    % 19.4 cm then 25.7 cm across runs).  PaperPosition is set in
+    % build_scene so -r100 returns exactly K.width x K.height -- print
+    % otherwise uses the paper size (500x375 for a 320x240 figure) and
+    % resampling distorts the projection by ~1.4 px.
+    img = print(sc.f, '-RGBImage', '-r100');
     if size(img,1) ~= K.height || size(img,2) ~= K.width
         img = resize_nn(img, K.height, K.width);
     end
@@ -91,9 +97,13 @@ end
 function sc = build_scene(K, scene)
     f = figure('Visible','off','Color','k','Units','pixels', ...
                'Position',[0 0 K.width K.height]);
-    ip = get(f,'InnerPosition');                 % drawable area (no title bar)
-    set(f,'Position', get(f,'Position') + [0 0 K.width-ip(3) K.height-ip(4)]);
-    ax = axes(f,'Units','pixels','Position',[0 0 K.width K.height], ...
+    % print(-r100) renders this paper region at K.width x K.height exactly.
+    % The axes must be NORMALIZED [0 0 1 1] (not pixel-sized): with a
+    % pixel-sized axes, the OS title-bar strip shifts the axes' paper
+    % footprint to a wider aspect than the viewport, widening the
+    % horizontal FOV by ~2.3 px (measured during the print switch).
+    set(f,'PaperUnits','inches', 'PaperPosition',[0 0 K.width/100 K.height/100]);
+    ax = axes(f,'Units','normalized','Position',[0 0 1 1], ...
               'Color','k','XTick',[],'YTick',[],'ZTick',[]);
     hold(ax,'on'); axis(ax,'vis3d'); daspect(ax,[1 1 1]);
     set(ax,'Clipping','off');

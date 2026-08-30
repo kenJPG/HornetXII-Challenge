@@ -144,7 +144,7 @@ the `.slx` on disk is untouched):
   Note: the model's `eta` is a **6-element bus** (`[x y z φ θ ψ]`), not the 3-vector the
   brief assumed; `eta Q` is a plain 4-vector quaternion. The image never becomes a
   Simulink signal.
-- **Mission** — Interpreted MATLAB Fcn `mission_slx(u)`, output 35
+- **Mission** — Interpreted MATLAB Fcn `mission_slx(u)`, output 65
   (`[setpoint 7; state 58]`), state fed back through a **Unit Delay** (initial zeros)
   so the FSM is visible and loggable. 7-vector replaces Constant1 (left in place,
   disconnected). FSM state is a 58-vector `[mode wp settle freeze nbk tgt(3) buf(30)
@@ -205,6 +205,111 @@ its centre). The freeze point therefore decides whether a seed lands in the clea
 or the ~8 cm cluster. The fix — a nadir-weighted mean at freeze instead of the last 10
 samples — is stated but not implemented; both clusters are inside the 15 cm latch
 tolerance, and the vehicle's own 10 cm aligned radius dwarfs the difference.
+
+---
+
+## Write-up (the 1–2 page deliverable)
+
+### What I built
+
+A bottom camera that lets the HornetXII AUV see the seafloor, find a red cube on it, and
+settle over it. The camera is a software render: a hidden MATLAB figure draws the tiled
+seafloor and the cube once, then per frame orients a pinhole camera from the vehicle's
+NED pose (z-down) and grabs a 320×240 image. Two renderer fixes were required: MATLAB's
+graphics camera is horizontally mirrored versus the NED convention (`fliplr` in `render`),
+and the first `getframe` after a camera move can return a stale frame (warm-up discard;
+frame scripts additionally verify against the geometric cube projection). Intrinsics are
+calibrated so the render's true focal length matches the model — `camva` is MATLAB's
+vertical view angle, and it was set so the render reproduces the design `fx=160`, verified
+to 0.06 px with a marker at a known 0.6 m offset.
+
+The perception→guidance pipeline is: **detection → gated back-projection → EMA → freeze**.
+
+- **Detection** (`detect_red_blob.m`): a ratio mask `R>1.6G, R>1.6B` with a floor of
+  `R>80` finds the red blob and returns its pixel centroid. No toolbox functions. A
+  connected-component upgrade was never needed (no two-blob failure occurred).
+- **Back-projection** (`backproject_to_floor.m`): the pixel, the calibrated intrinsics,
+  the camera pose, and the known horizontal plane define exactly one NED point. The ray
+  through the pixel is rotated into NED and intersected with `z = 1.85` (the cube-CENTRE
+  depth, not the floor — the centroid sits on the cube's top face, half a cube-side above
+  the floor, so intersecting the floor overestimates range).
+- **Nadir gate** (`mission_step.m`): only near-image-centre samples feed the estimate.
+  Off-nadir samples carry a top-face parallax bias that grows with viewing angle; they
+  still count toward "cube seen" (the FSM transitions), they just never corrupt the
+  position.
+- **EMA + freeze**: accepted samples smooth into an exponential moving average
+  (`ema=0.30`). Once ≥10 near-nadir samples exist AND the vehicle is within 0.2 m
+  horizontally, the estimate locks to the **mean of the last 10** back-projections.
+  Freezing is what makes the real vehicle settle: a live estimate depends on attitude,
+  and deceleration pitch at 1.2 m altitude shifts the floor intersection ~10 cm, which
+  re-commands acceleration and rings the (zero-damping) plant.
+
+Guidance is a three-state FSM in `mission_step.m`: **SWEEP** (boustrophedon over the
+±6 m box, 1.8 m track spacing < 0.7× the ~3 m swath at 1.5 m altitude) → **SERVO** (drive
+to the frozen estimate at settle altitude) → **HOLD** (latched). The search box is ±6 m
+because the seed draws the cube uniformly there and the floor spans ±10 m, leaving 4 m of
+margin.
+
+**"Found it and aligned"** is made precise in `aligned()`: 15 of the last 20 frames valid,
+a finite estimate, within 10 cm of it horizontally, horizontal speed under 5 cm/s, altitude
+held within 10 cm, all for 3 s (the settle hold). That is the definition the challenge
+asked for.
+
+### What I tried that didn't work
+
+- **The vehicle converged but never settled** (first Simscape attempt): it rang ±0.8 m
+  around the cube and never latched HOLD, while the offline harness (no attitude) latched
+  every time. Diagnosis: back-projection depends on attitude; the moving estimate
+  re-commanded acceleration into the undamped plant. Fix: freeze the estimate.
+- **The freeze regressed offline accuracy** (median 2 → 6.9 cm): freezing the
+  instantaneous EMA discarded the averaging, and freezing early captured off-nadir-biased
+  samples. Fixed two ways: lock the *mean of the last 10* back-projections, and set the
+  back-projection plane to the cube centre (a bias-vs-off-nadir scatter showed a 2.4 cm
+  constant intercept at the floor plane vs 0.3 cm at the cube-centre plane).
+- **A tighter nadir gate (0.30×width) starved the estimate** and dropped latch rate to
+  16/20; 0.45×width restored 20/20.
+- **Video Viewer / image signals**: avoided entirely — the image never becomes a Simulink
+  signal (a documented silent sim-killer and an unlicensed toolbox).
+
+### Result
+
+Offline 20-seed sweep: **20/20 latch, median 3.2 cm, max 8.3 cm**. Two Simscape runs
+(300 s, 320×240) — seed 2 (worst offline cluster) and seed 19 (best): both
+SWEEP→SERVO→HOLD, frozen estimate within 2.3 cm of truth, vehicle settles to ~2.4 cm and
+holds. The offline distribution is bimodal (13 seeds ≤4.1 cm, 6 at 6.9–8.3 cm); the split
+is set by whether the estimate freezes near-nadir.
+
+### What I'd do with two more weeks
+
+1. **Steer toward off-nadir sightings during SWEEP.** The bearing to the cube is far less
+   parallax-biased than the range; curving the track toward a side-sighting would cut
+   search time instead of waiting for the lawnmower to bring the cube near-nadir.
+2. **A nadir-weighted mean at freeze** to collapse the bimodal error into the clean
+   cluster (the stated fix for the remaining limitation).
+3. **A proper rendering path** (an off-line renderer or recorded image set) instead of
+   `getframe`, which is flaky and presentation-only.
+4. **Revisit the audit's zeroed added-mass and linear damping** now that a mission works —
+   they are why the vehicle rings near hover and why the harness and plant diverge.
+
+### Model audit (not fixed, by design)
+
+Zeroed added mass and linear damping (L34/L37), a 5.8 N net buoyancy compensated by
+feedforward, outer-loop PDs with a silently-ignored I gain, and a 100-tile floor named
+1–110 (row-7 numbering skip). Retuning is out of scope; the undamped plant is documented
+as the root of the near-hover ring.
+
+### Reproduce
+
+```matlab
+addpath('sim');
+offline_sim(1:20, 600)          % 20-seed sweep -> out/sweep_offline.csv (~50 s)
+run_simscape_seed(2, 300)       % Simscape seed 2 -> out/run_seed2.mat (~10 min)
+run_simscape_seed(19, 300)      % Simscape seed 19 -> out/run_seed19.mat
+make_deliverables               % plots + six frames from the mlog traces
+```
+
+Manual (GUI) insertion of the two blocks: see `notes/model_edits.md`.
+
 
 
 ## TODO (handoff to next session) — ALL COMPLETED, see Session 2 below

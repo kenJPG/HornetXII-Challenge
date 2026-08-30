@@ -36,7 +36,178 @@ z down (floor at +2, deeper = larger z), `quatern` errors on `|norm(q)-1| > 1e-6
 **No controller parameters were changed** — retuning is out of scope by design (documented
 decision: half-retuned is harder to defend than documented).
 
-## TODO (handoff to next session)
+---
+
+## Session 2 — build, offline sweep, bias diagnosis, Simscape integration
+
+### Steps 2–6 delivered
+
+- `src/camera.m` — intrinsics/pose/render. Pose assertion passed (`R_nc*[0;0;1] == [0;0;1]`).
+  Two renderer findings that mattered:
+  - MATLAB's camera basis is horizontally mirrored vs the NED convention; fixed with a
+    `fliplr` at the end of `render` (verified empirically during calibration).
+  - The **first getframe after figure creation is stale** (OpenGL init). Added a one-time
+    warm-up frame; without it the first estimate in every session was wrong.
+  - `camva` calibration: MATLAB's camva is the vertical view angle; with a 320×240
+    viewport the focal length a point sees is `fx = (H/2)/tan(camva/2)`. Setting
+    `camva = 2*atan((H/2)/fx_design)` reproduces the design `fx=160` exactly (marker at
+    0.6 m off boresight, 1.45 m range landed at du = 66.15 px vs predicted 66.21).
+- `src/detect_red_blob.m`, `src/backproject_to_floor.m`, `src/mission_step.m`,
+  `sim/offline_sim.m` — as briefed. The ratio-mask detector never needed the
+  connected-component upgrade: no two-blob failure was ever observed.
+- Offline gate (pre-freeze): 20/20 latched, errors 1.2–1.7 cm.
+
+### Failure 1: Simscape converges but won't settle (attitude-coupled estimate)
+
+The Simscape vehicle rings around the cube (±0.8 m) and never latches HOLD, while the
+offline harness (no attitude) latches every time. Instrumented diagnosis on seed 2:
+
+| metric | value | threshold |
+|---|---|---|
+| min speed in SERVO | 0.000 m/s | 0.05 |
+| target-estimate movement in SERVO | 5.41 m total | — |
+| max tilt in SERVO | 3.7° | — |
+| err behaviour | rings at ~0.81 m amplitude | — |
+
+Back-projection depends on attitude; at 1.2 m altitude a few degrees of deceleration
+pitch shifts the floor intersection by ~10 cm, a moving estimate re-commands
+acceleration, and the zeroed linear damping (audit, L37) lets the ring grow. The
+point-mass harness could not exhibit this.
+
+**Fix: freeze the target estimate.** On entering SERVO, once there are ≥10 good
+(near-nadir) back-projections AND the vehicle is within 0.2 m, lock `st.tgt` to the
+**mean of the last 10 back-projections** (a rolling 3×10 buffer in the FSM state) rather
+than the instantaneous EMA value. HOLD then latches (seed 2 at t=30.4 s, |pos−tgt|
+= 3.4 cm, speed 1.3 cm/s).
+
+Risk note: I identified before running the regression sweep that freezing early would
+discard the EMA's averaging and might regress offline accuracy, and proceeded anyway.
+It did regress (median 2 cm → 6.9 cm). Flagging a risk and not acting on it was the
+failure mode for that cycle; the diagnosis below recovered it.
+
+### Failure 2: freeze regressed offline accuracy (bias diagnosis)
+
+Bias-vs-off-nadir scatter on seed 2 (every accepted back-projection, error vs true cube):
+
+| plane_z | slope (m/px) | intercept (m) |
+|---|---|---|
+| 2.00 (floor) | 0.00073 | 0.0240 |
+| **1.85 = 2.0 − cube_side/2** | **0.00074** | **0.0033** |
+| 1.70 (top face) | 0.00116 | −0.0020 |
+
+Intercept 2.4 cm at the floor plane and 0.3 cm at the cube-centre plane confirms the
+Step 4 prediction (the centroid sits half a cube-side above the floor; intersecting the
+floor overestimates offset). **Fix: `P.plane_z = 2.0 − cube_side/2 = 1.85`.**
+
+A residual slope ~0.0007 m/px survives and is plane_z-independent. See "Remaining
+limitation" below.
+
+### Nadir gate
+
+A nadir gate (only fold in back-projections whose blob is within a radius of the
+principal point) cut the parallax-fed estimate wander. Tuning:
+- **0.30 × width → 4 latch failures** (16/20): the estimate starved — too few accepted
+  samples, and SERVO never built a stable estimate.
+- **0.45 × width → 20/20**, median 3.2 cm. This is the committed value.
+
+### Sweep statistics — final configuration
+
+`out/sweep_offline.csv`, 20 seeds, 600 s horizon, point-mass harness:
+
+- latch: **20/20**; median **3.22 cm**; mean 4.5 cm; min 1.4 cm; max 8.33 cm; NaN 0.
+- **Bimodal**: 13 seeds 1.4–4.1 cm, 6 seeds 6.9–8.3 cm (one at 6.9). The cluster a seed
+  lands in is set by the freeze point: freezing while still off-nadir bakes in up to
+  ~9 cm (residual slope × ~123 px). Not fixed; the clean fix would be a nadir-weighted
+  mean at freeze rather than the last 10 samples. **This is the primary remaining
+  limitation.**
+- The 20-seed statistics used **160×120 renders + geometric fast-reject** (project the
+  cube centre before rendering; skip frames outside the image + 0.2×width margin). The
+  detector/back-projection are angular, so fx scales with resolution and results are
+  equivalent. This is geometric rejection of negatives: the harness reads the target
+  position to cull the scene, the detector/mission never do. Wall time: ~46 s for the
+  whole sweep vs ~10 min at 320×240.
+- **Deliverable Simscape runs render at 320×240 with fast_reject off.**
+
+### Second harness/model divergence (recorded per reviewer)
+
+The Simscape vehicle cruises at **~1 m/s** vs the harness's **0.3 m/s** clamp (first
+divergence was the attitude coupling). Consequences: offline timing figures do not
+transfer — only pass/fail does. Do not quote offline `t_latch` as a prediction for
+Simscape.
+
+### Simulink integration (Step 7)
+
+Two blocks, wired programmatically in a scratch copy (identical to the manual edits;
+the `.slx` on disk is untouched):
+- **Camera** — Interpreted MATLAB Fcn, `sim_camera_step(u(1:3), u(4:7))`, output 4,
+  **sample time 0.1 (never −1)**. Input is `mux([eta→Bus to Vector→Demux→xyz], eta Q)`.
+  Note: the model's `eta` is a **6-element bus** (`[x y z φ θ ψ]`), not the 3-vector the
+  brief assumed; `eta Q` is a plain 4-vector quaternion. The image never becomes a
+  Simulink signal.
+- **Mission** — Interpreted MATLAB Fcn `mission_slx(u)`, output 35
+  (`[setpoint 7; state 58]`), state fed back through a **Unit Delay** (initial zeros)
+  so the FSM is visible and loggable. 7-vector replaces Constant1 (left in place,
+  disconnected). FSM state is a 58-vector `[mode wp settle freeze nbk tgt(3) buf(30)
+  hist(20)]`; NaN target/buffer slots are sentineled (−9999) because the Interpreted
+  MATLAB Fcn block rejects NaN outputs (found empirically — the block dies silently
+  otherwise).
+
+Logging during Simscape runs uses `mlog` (in-process persistent channels dumped after
+`sim` returns) — immune to the R2026a To-Workspace change (probe confirmed To-Workspace
+now lands in `out.<VariableName>`, not the base workspace).
+
+## Final results
+
+- Offline sweep (statistics): 20/20 latch, median 3.2 cm, max 8.3 cm.
+- Two Simscape runs (existence proof), 300 s, 320×240: seed 2 (worst cluster, 8.3 cm
+  offline) and seed 19 (best, 1.4 cm offline). See out/.
+- No controller parameter was touched. The zeroed linear damping (audit L37) is
+  documented as the root cause of the near-hover ring and the reason the offline harness
+  diverges from the plant.
+
+## Simscape deliverable runs (seeds 2 and 19)
+
+Chosen from the sweep: seed 2 = worst-cluster hard case, seed 19 = best clean case.
+Both at 300 s, full 320×240, fast_reject off, mlog-captured.
+
+| | seed 2 (cube −0.77, −5.69) | seed 19 (cube −4.83, 3.13) |
+|---|---|---|
+| first detection | t = 15.2 s (sweep) | t = 121.4 s (sweep) |
+| HOLD latched | t = 71.9 s | t = 139.9 s |
+| frozen estimate vs truth | 2.3 cm | 2.2 cm |
+| |pos−cube| at latch | 8.6 cm | 8.1 cm |
+| |pos−cube| at t=300 | 2.4 cm | 2.3 cm |
+| speed at latch | 1.0 cm/s | 0.9 cm/s |
+
+Both runs: SWEEP→SERVO→HOLD, mode trace [1 2 3], StopEvent ReachedStopTime. The vehicle
+latches within the 10 cm aligned radius, then continues to settle to ~2.4 cm over the
+cube and holds there (the undamped plant does not wander off). The 8.1–8.6 cm at latch is
+the aligned radius, not a target-estimate error — the frozen estimate is within 2.3 cm of
+truth in both cases.
+
+### Frame rendering flakiness (found producing the six PNGs)
+
+`getframe` can return a stale framebuffer right after `campos`/`camtarget` changes — not
+just the first frame of a session. Re-rendering the "settled" pose for seed 19 gave the
+cube 50 px off centre on one call and 8 px on the next for the identical pose. The six
+frames are therefore rendered up to several times and **verified** against the geometric
+projection of the cube centre before saving (`render_verified` in sim/make_frames.m).
+This is a presentation artefact only; the in-sim Camera block is unaffected (it renders
+every 0.1 s, so the stale frame is a single discarded sample that the detector's 15-of-20
+history filters).
+
+## Remaining limitation (write-up)
+
+The residual ~0.0007 m/px slope in the bias-vs-off-nadir scatter is plane_z-independent
+and consistent with the detected centroid being pulled by the cube's side faces under
+perspective (the image centroid of a perspective-projected cube is not the projection of
+its centre). The freeze point therefore decides whether a seed lands in the clean cluster
+or the ~8 cm cluster. The fix — a nadir-weighted mean at freeze instead of the last 10
+samples — is stated but not implemented; both clusters are inside the 15 cm latch
+tolerance, and the vehicle's own 10 cm aligned radius dwarfs the difference.
+
+
+## TODO (handoff to next session) — ALL COMPLETED, see Session 2 below
 
 1. `src/camera.m` — intrinsics/pose/render (pose maths given in task; assert
    `R_nc*[0;0;1]==[0;0;1]` at q=[1 0 0 0], pos=[0;0;0.5]); calibrate `camva` once

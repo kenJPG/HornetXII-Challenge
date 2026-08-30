@@ -177,6 +177,11 @@ Verification after save (reopened model):
   track), not quaternion-like. Note the vehicle's initial state is `[0 0 0]`; the
   `[0;0;0.5]` start is specific to the point-mass harness.
 - A 20 s sim of the saved model compiles and runs (StopEvent reached, mlog populated).
+- **Committed-model end-to-end check** (`sim/check_committed.m`, seed 2, 300 s, run
+  directly against the saved `.slx`): StopEvent reached, mode trace [1 2 3], first
+  detection 15.2 s, HOLD latched 71.9 s, estimate 2.3 cm from truth, |pos−cube| 8.6 cm,
+  speed 1.0 cm/s — bit-for-bit the same as the earlier scratch-built run. The committed
+  model and the validation wiring are equivalent.
 
 `notes/model_edits.md` remains as the manual description; `tools/apply_mods.m` is the
 machine-applied source of truth and can rebuild a clean clone.

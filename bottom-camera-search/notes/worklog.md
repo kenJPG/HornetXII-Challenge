@@ -156,6 +156,31 @@ Logging during Simscape runs uses `mlog` (in-process persistent channels dumped 
 `sim` returns) — immune to the R2026a To-Workspace change (probe confirmed To-Workspace
 now lands in `out.<VariableName>`, not the base workspace).
 
+### Model modification is now in the repo (not a hand edit)
+
+The two-block wiring has been applied to the real `HornetXII_Challenge.slx` via
+`tools/apply_mods.m` (idempotent — a no-op if the blocks are already present; `true` to
+force re-apply), and the modified model is committed. The earlier statement that "the
+human makes these two edits by hand" was a **prompt-level instruction, not from the client
+brief** — the brief says nothing about how the model is modified. That mis-attribution
+(flagging a setup-prompt instruction as a brief requirement) is a reasoning error to watch
+for; it is recorded here per review.
+
+Verification after save (reopened model):
+- `Camera.SampleTime = 0.1` (never −1), `OutputDimensions = 4`, fcn `sim_camera_step(u(1:3), u(4:7))`.
+- `Mission.SampleTime = 0.1`, `OutputDimensions = 65`, fcn `mission_slx(u)`; Mux input 5.
+- `Constant1` outport handle is −1 (disconnected); `Controller in:1` is fed by `MisDemux`
+  (the mission setpoint), `in:2–5` unchanged from `Simulator`.
+- Port mapping confirmed by logging the Mission `pos` input over a 20 s sim: it starts at
+  the model's true initial state `[0 0 0]` (not the harness's `[0;0;0.5]`) and moves
+  smoothly as position along the sweep track (e.g. to `[3.85, −6.0, 0.46]` on the first
+  track), not quaternion-like. Note the vehicle's initial state is `[0 0 0]`; the
+  `[0;0;0.5]` start is specific to the point-mass harness.
+- A 20 s sim of the saved model compiles and runs (StopEvent reached, mlog populated).
+
+`notes/model_edits.md` remains as the manual description; `tools/apply_mods.m` is the
+machine-applied source of truth and can rebuild a clean clone.
+
 ## Final results
 
 - Offline sweep (statistics): 20/20 latch, median 3.2 cm, max 8.3 cm.

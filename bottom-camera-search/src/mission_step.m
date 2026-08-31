@@ -20,32 +20,46 @@ function [st, setpoint, status] = mission_step(st, nav, det, P)
     rate = mean(st.hist);
 
     if det.valid                                   % fold into target estimate
-        % Off-nadir weighting instead of a hard nadir gate.  The original
-        % gate's justification (top-face parallax bias) was removed by
-        % P.plane_z = cube centre (intercept 2.4 cm -> 0.3 cm).  What
-        % remains is error amplification: off-nadir the ray travels further
-        % to reach the plane, so centroid AND attitude errors multiply by a
-        % longer lever arm.  Ray length ~ 1/cos(theta), so variance ~
-        % 1/cos^2(theta); weight by the inverse, w = cos^2(theta), no
-        % tuned constant.  A hard gate starved the estimate (0.30 x width ->
-        % 16/20 latch); weighting uses every sample scaled by its quality.
+        % Two accept policies for the back-projection, switched by
+        % P.use_weighting (default false = hard nadir gate, SHIPPED).
+        % The gate's original justification (top-face parallax bias) was
+        % removed by P.plane_z = cube centre (intercept 2.4 cm -> 0.3 cm,
+        % confirmed under the deterministic print renderer).  What remains
+        % is off-nadir error amplification: the ray travels further to reach
+        % the plane, so centroid/attitude errors scale by a longer lever.
+        % The hard gate excludes such samples (r < 0.45 x width); the
+        % weighting admits every sample scaled by w = cos^2(theta)
+        % (inverse-variance, no tuned constant).  Under the deterministic
+        % renderer the two are statistically indistinguishable (gate
+        % marginally ahead), so the gate ships and the weighting stays as an
+        % equivalent, more principled form behind P.use_weighting.
         [R_nc, t_n] = camera('pose', nav.pos, nav.quat, P.mount);
         [p, ok] = backproject_to_floor(det, R_nc, t_n, P.K, P.plane_z);
         if ok
-            r = norm([det.u - P.K.cx, det.v - P.K.cy]);   % px off-nadir
-            cos_t = 1 / sqrt(1 + (r/P.K.fx)^2);           % cos of off-nadir angle
-            w = cos_t^2;                                   % inverse-variance weight
-            if w > 0.05                                    % floor: skip negligible
-                st.nbk = st.nbk + w;                       % weighted count
-                st.buf(:,end+1)  = p;
-                st.wbuf(end+1)   = w;
-                if numel(st.wbuf) > 10
-                    st.buf = st.buf(:, end-9:end);
-                    st.wbuf = st.wbuf(end-9:end);
+            if use_weighting(P)
+                r = norm([det.u - P.K.cx, det.v - P.K.cy]);   % px off-nadir
+                cos_t = 1 / sqrt(1 + (r/P.K.fx)^2);           % cos of off-nadir angle
+                w = cos_t^2;                                   % inverse-variance weight
+                if w > 0.05                                    % floor: skip negligible
+                    st.nbk = st.nbk + w;                       % weighted count
+                    st.buf(:,end+1)  = p;
+                    st.wbuf(end+1)   = w;
+                    st = trim_buf(st);
+                    if ~st.freeze                     % frozen: don't move the estimate
+                        if any(isnan(st.tgt)), st.tgt = p;
+                        else, st.tgt = (1 - P.ema*w)*st.tgt + P.ema*w*p; end
+                    end
                 end
-                if ~st.freeze                     % frozen: don't move the estimate
-                    if any(isnan(st.tgt)), st.tgt = p;
-                    else, st.tgt = (1 - P.ema*w)*st.tgt + P.ema*w*p; end
+            else                                  % hard nadir gate (shipped)
+                if norm([det.u - P.K.cx, det.v - P.K.cy]) < 0.45*P.K.width
+                    st.nbk = st.nbk + 1;
+                    st.buf(:,end+1)  = p;
+                    st.wbuf(end+1)   = nan;
+                    st = trim_buf(st);
+                    if ~st.freeze
+                        if any(isnan(st.tgt)), st.tgt = p;
+                        else, st.tgt = (1 - P.ema)*st.tgt + P.ema*p; end
+                    end
                 end
             end
         end
@@ -69,7 +83,11 @@ function [st, setpoint, status] = mission_step(st, nav, det, P)
             % could not exhibit.
             if ~st.freeze && st.nbk >= freeze_min(P) && ...
                norm(nav.pos(1:2)-st.tgt(1:2)) < 0.20
-                st.tgt = weighted_mean(st.buf, st.wbuf);
+                if use_weighting(P)
+                    st.tgt = weighted_mean(st.buf, st.wbuf);
+                else
+                    st.tgt = mean(st.buf, 2, 'omitnan');
+                end
                 st.freeze = true;
             end
             setpoint = level_sp([st.tgt(1:2); P.settle_z]);
@@ -109,6 +127,21 @@ function n = freeze_min(P)
 %   so the freeze fires a little later than ten raw samples.
     if isfield(P,'freeze_nbk'), n = P.freeze_nbk;
     else, n = 10; end
+end
+
+function tf = use_weighting(P)
+%USE_WEIGHTING  True selects cos^2 inverse-variance weighting; false (the
+%   shipped default) selects the hard nadir gate.  Both are statistically
+%   equivalent under the deterministic renderer.
+    tf = isfield(P,'use_weighting') && P.use_weighting;
+end
+
+function st = trim_buf(st)
+%TRIM_BUF  Keep the rolling window at the last 10 accepted samples.
+    if numel(st.wbuf) > 10
+        st.buf = st.buf(:, end-9:end);
+        st.wbuf = st.wbuf(end-9:end);
+    end
 end
 
 function m = weighted_mean(buf, wbuf)

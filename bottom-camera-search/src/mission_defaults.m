@@ -13,6 +13,9 @@ function P = mission_defaults()
     % (intercept 0.3 cm).  A residual ~0.0007 m/px slope remains --
     % a perspective-centroid artifact, plane_z-independent (see worklog).
     P.plane_z = 2.0 - 0.30/2;      % = cube centre depth; cube side is 0.30 m
+    P.use_weighting = false;       % SHIPPED: hard nadir gate.  cos^2 inverse-
+                                   % variance weighting is equivalent under a
+                                   % deterministic renderer; enable to test.
     P.wp_tol=0.20; P.settle_hold=3.0;
     % Search box: the seed draws the cube uniformly in NED xy in +/-6 m
     % (rand*12-6), so a +/-6 m box guarantees the cube is inside it.  The

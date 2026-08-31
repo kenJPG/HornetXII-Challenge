@@ -97,6 +97,7 @@ function out = run_one_seed(seed, T_max, root, P_over)
     st  = struct();
     det = struct('valid',false,'u',NaN,'v',NaN,'area_px',0);
     tr = zeros(0, 15);
+    hashes = zeros(0, 32);           % diagnostic: SHA-256 of each rendered frame
     t = 0; t_first = NaN; t_latch = NaN; status = 1;
     while t <= T_max
         [st, setpoint, status] = mission_step(st, nav, det, P);
@@ -125,6 +126,9 @@ function out = run_one_seed(seed, T_max, root, P_over)
         end
         img = camera('render', R_nc, t_n, P.K, scene);
         det = detect_red_blob(img);
+        if isfield(P,'record_hashes') && P.record_hashes
+            hashes(end+1,:) = frame_hash(img);
+        end
         t = t + P.dt;
     end
     out.latched = (status == 3);
@@ -135,6 +139,13 @@ function out = run_one_seed(seed, T_max, root, P_over)
         out.err_final = norm(st.tgt(1:2) - Environment.target.pos(1:2));
     end
     out.t_final = t;
-    out.st = st; out.nav = nav; out.tr = tr;
+    out.st = st; out.nav = nav; out.tr = tr; out.hashes = hashes;
     camera('reset');
+end
+
+function h = frame_hash(img)
+%FRAME_HASH  SHA-256 of a rendered frame (diagnostic: stale-frame detection).
+    md = java.security.MessageDigest.getInstance('SHA-256');
+    md.update(typecast(img(:),'uint8'));
+    h = uint8(typecast(md.digest(),'uint8'));
 end

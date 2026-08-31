@@ -211,16 +211,19 @@ outer loop is a PD (audit sys_1323), so velocity feedback
 (1.1) because with the measured gain the coupling is marginal.
 
 **Part 1.3 acceptance — FAILED.** Pre-freeze (freeze disabled) seed 2 sustains
-an oscillation (SERVO 15-300 s, never latches, peak 0.45 m under the
-deterministic renderer; the old level harness converges), but the harness does
-**not** reproduce the attitude-coupling mechanism: increasing pitch_gain 3 -> 5
-*reduced* the ring, which is a weakly-damped *plant* oscillation, and the
-estimate only wobbles ~5 cm against 5.41 m cumulative in the real SERVO. With
+an oscillation (SERVO 15-300 s, never latches, peak 0.45 m; the old level
+harness converges), but the harness does **not** reproduce the attitude-coupling
+mechanism: increasing pitch_gain 3 -> 5 *reduced* the ring, which is a
+weakly-damped *plant* oscillation, and the estimate only wobbles ~5 cm against
+5.41 m cumulative in the real SERVO. **Evidence caveat:** the ring-amplitude
+diagnostic was measured under `getframe` and is therefore weak. It does not
+carry the conclusion — the loop-gain argument is arithmetic and survives: with
 the measured gain the coupling loop gain is ~0.17 (pitch_gain * lever *
-accel-per-error = 0.033 * 1.3 * 4) vs ~1.3 in Simscape — too weak to sustain.
-Restated as a FAIL per review; Part 2 stands anyway because Part 3 validated it
-on the real plant. The pitch model is steady-state (no rotational dynamics), so
-it under-represents attitude transients — stated limitation.
+accel-per-error = 0.033 * 1.3 * 4) vs ~1.3 in Simscape (inner loop P=30), too
+weak to sustain; the ±5 cm vs 5.41 m wobble gap is two orders of magnitude and
+renderer-independent. Restated as a FAIL per review; Part 2 stands anyway
+because Part 3 validated it on the real plant. The pitch model is steady-state
+(no rotational dynamics) — stated limitation.
 
 **Part 1.4 baseline (freeze re-enabled, 20 seeds):** under the deterministic
 (print) renderer, **median 2.88 cm, mean 2.72, max 3.38**. (The getframe-era
@@ -229,18 +232,19 @@ non-determinism below.) The median did NOT regress vs the old 3.22 cm.
 
 ### Nadir gate -> inverse-variance weighting (Part 2)
 The gate's original justification (top-face parallax) no longer applies:
-`plane_z = 1.85` removed it (intercept 2.4 cm -> 0.3 cm). What remains is error
-amplification — off-nadir the ray travels ~1/cos(theta) further, so centroid and
-attitude errors scale by a longer lever; weight by the inverse variance,
-`w = cos^2(theta)`. Replaced the gate in `mission_step.m`; the freeze is now a
-weighted mean of the last 10, and `nbk` is a weighted count.
+`plane_z = 1.85` removed it — **confirmed under print: intercept 0.0240 m at
+the floor plane vs -0.0057 m at the cube-centre plane** (the parallax fix is
+the headline estimation result). The off-nadir slope is real and survives print
+(0.0006-0.0010 m/px), so the tie below is not "no penalty existed". The
+weighting (`w = cos^2(theta)`, inverse-variance) is kept behind `P.use_weighting`
+(default **off** — the gate ships).
 
 **Part 2.1 (seeds 1-20, print renderer):** weighting **20/20, median 2.97 cm,
-mean 2.98, max 3.96** vs the gate baseline under the same renderer (median
-2.88, max 3.38). **Gate and weighting are equivalent — the gate is marginally
-ahead.** The apparent Part 2 benefit under getframe (tail 19.4 -> 7.8 cm) was
-renderer noise; the gate is simply more sensitive to a single bad frame at the
-freeze. 2.2 grid skipped.
+mean 2.98, max 3.96** vs the gate under the same renderer (median 2.88, max
+3.38). **Statistically indistinguishable** — the standard error of a median at
+this sample size is comparable to the 0.1 cm gap; do not call either
+"ahead". The apparent Part 2 benefit under getframe (tail 19.4 -> 7.8 cm) was
+renderer noise. 2.2 grid skipped.
 
 **Part 2.3 holdout (seeds 21-40, print renderer):** weighting 20/20, median
 3.07, max 4.12; gate 20/20, median 2.88, max 3.29. On overfitting: "zero fitted
@@ -250,18 +254,22 @@ shifted (2.97 -> 3.07) while the max held (3.96 -> 4.12); overfitting inflates
 tails, and this tail did not move. Seed-set variation, not overfit.
 
 ### Renderer non-determinism (correction #3)
-Same config gave 19.4 then 25.7 cm — the getframe instrument was unreliable. A
-frame-hash test (seed 2, 456 frames) found zero duplicates, so the failure is
-run-to-run OpenGL variance on borderline seeds, not stale frames. Switched
-`camera('render')` to `print(fig,'-RGBImage')` with `PaperPosition
-[0 0 w/100 h/100]` + `-r100` + a normalized axes (a pixel-sized axes leaves the
-OS title-bar strip in the print, widening the horizontal FOV ~2.3 px; plain
-print uses the paper size and resampling distorts ~1.4 px). Calibration held to
-sub-pixel (320x240 +0.3 px, 160x120 +0.1 px); determinism verified (seeds 2, 14
-give identical frame hashes and errors across runs). Under print, the old
-harness's bimodal split, the gate's 19-25 cm tail and the weighting's 7.8 cm
-tail all disappear — the measurement instrument was fabricating the tail that
-motivated Part 2.
+Same config gave 19.4 then 25.7 cm — the getframe instrument was unreliable.
+**Direct test (run-to-run, whole frame sequence hashed twice):** seed 2 is
+stable even under getframe (456/456 identical hashes, same error), but seed 14
+is not (434/434 frames, DIFFERENT hashes, errors 0.0287 vs 0.0249). So the
+failure is confirmed as run-to-run getframe/OpenGL variance on borderline
+seeds — a within-run stale-frame check found zero duplicates and cannot detect
+this. Switched `camera('render')` to `print(fig,'-RGBImage')` with
+`PaperPosition [0 0 w/100 h/100]` + `-r100` + a normalized axes (a pixel-sized
+axes leaves the OS title-bar strip in the print, widening the horizontal FOV
+~2.3 px; plain print uses the paper size and resampling distorts ~1.4 px).
+Calibration held to sub-pixel (320x240 +0.3 px, 160x120 +0.1 px); determinism
+verified (seeds 2, 14 give identical hashes and errors across runs).
+**Scoped claim:** under print, the tails that were actually re-run (old harness
+1-20, gate 1-20 and 21-40, weighting 1-20 and 21-40) all disappear — the
+instrument was fabricating the bimodal split and the tails that motivated the
+work.
 
 ### Part 3 — Simscape confirmation
 Seed 5 (not 2 or 19), 300 s, committed model, final weighting config:
@@ -271,42 +279,51 @@ the weighting config is validated on the real plant (it does not show weighting
 beats gate on the plant — only that it works; given the offline equivalence
 under print, that is the honest claim).
 
-### Model plumbing changes for the weighting
-Mission FSM state grew 58 -> 68 (weight buffer), so the Simulink Mission block
-is 75 wide and the Unit Delay is 68 (`sim/build_mission_blocks.m` is now the
-single builder, an idempotent ensure/in-place-update; `tools/apply_mods.m` calls
-it — it survives re-application, which the old delete+rebuild did not).
+### Model plumbing changes
+The estimation state is 68 wide (buf 30 + wbuf 10), so the Simulink Mission
+block is 75 wide and the Unit Delay is 68 (`sim/build_mission_blocks.m` is the
+single builder, an idempotent ensure/in-place-update; `tools/apply_mods.m`
+calls it). Both the gate and the weighting share this layout; `P.use_weighting`
+(default **false** = gate, SHIPPED) selects between them, so the model needs no
+change to ship the gate.
 
 ---
 
 ## Final results
 
-- Offline sweep (statistics), **deterministic print renderer, current config
-  (cos^2 weighting, attitude harness)**: seeds 1-20, 20/20, median 2.97 cm,
-  max 3.96 cm; holdout 21-40, 20/20, median 3.07 cm, max 4.12 cm. Gate baseline
-  is statistically indistinguishable (median 2.88, max 3.38 on both sets).
-  Under getframe the weighting appeared to win (median 2.9, max 7.8 vs gate's
-  25.7) — that tail was renderer noise.
-- Simscape runs (existence proof), 300 s, 320x240: seed 2, seed 19 (deliverable,
-  gate config) and **seed 5 (weighting config, review round)** — all
-  SWEEP->SERVO->HOLD, frozen estimate within ~2.2 cm of truth.
+- **Headline:** a non-deterministic renderer (`getframe`) produced apparent
+  structure — a bimodal split and a long tail — that motivated the weighting
+  work. Fixing the instrument (deterministic `print` rendering) removed the
+  structure; the parallax fix is the real estimation result and is confirmed
+  under print. Lesson: verify a measurement repeats before reasoning about it.
+- **Bias/parallax (deterministic print renderer, seed 2):** intercept 0.0240 m
+  at the floor plane vs -0.0057 m at the cube-centre plane; off-nadir slope
+  0.0006-0.0010 m/px (real, not a renderer artifact).
+- **Shipped config = hard nadir gate** (both deliverable Simscape runs used it;
+  weighting equivalent behind `P.use_weighting`). Print renderer, seeds 1-20:
+  20/20, median 2.88 cm, max 3.38; holdout 21-40: median 2.88, max 3.29. The
+  weighting is statistically indistinguishable (2.97/3.96 and 3.07/4.12).
+- Simscape runs (existence proof), 300 s, 320x240: seed 2, seed 19 (gate) and
+  seed 5 (weighting, pre-flag) — all SWEEP->SERVO->HOLD, frozen estimate within
+  ~2.2 cm of truth.
 - No controller parameter was touched. The zeroed linear damping (audit L37) is
-  documented as the root cause of the near-hover ring and the reason the offline
-  harness diverges from the plant (now partially bridged by the attitude
-  harness in the second review round).
+  the root of the near-hover ring and the reason the offline harness diverges
+  from the plant.
 
 ### Reproduce (current config)
 
 ```matlab
 addpath('sim');
-offline_sim(1:20, 600)          % tuning sweep -> out/sweep_offline.csv
+offline_sim(1:20, 600)          % tuning sweep, gate (shipped) -> out/sweep_offline.csv
 offline_sim(21:40, 600)         % holdout sweep
-acceptance_13                   % Part 1.3 pre-freeze traces (note: fails, see report)
-fit_pitch_gain                  % Part 0 pitch-gain fit -> out/experiments/
-make_experiment_plots           % experiment-report figures (print renderer)
+offline_sim(1:20, 600, struct('use_weighting', true))   % weighting comparison
+acceptance_13                   % Part 1.3 pre-freeze traces (fails, see report)
+fit_pitch_gain                  % Part 0 pitch-gain fit
+bias_diag(2, 2.0); bias_diag(2, 1.85)   % parallax/bias check
 diag_frames(2)                  % stale-frame hash check
-diag_determinism                % run-to-run determinism check
-check_committed(5, 'out/run_seed5_confirm.mat')   % Simscape confirm, weighting
+diag_determinism                % run-to-run determinism (print: identical)
+make_experiment_plots           % experiment-report figures (print renderer)
+check_committed(5, 'out/run_seed5_confirm.mat')   % Simscape confirm
 ```
 
 The renderer is now deterministic (`print` in `camera('render')`); getframe-era
@@ -360,105 +377,138 @@ tolerance, and the vehicle's own 10 cm aligned radius dwarfs the difference.
 
 ## Write-up (the 1–2 page deliverable)
 
+### The headline
+
+A non-deterministic renderer produced apparent structure in the error
+distribution — a bimodal split and a long tail — which motivated two rounds of
+algorithm work. Fixing the instrument removed the structure and showed both
+changes were unnecessary. The lesson: **verify that a measurement repeats
+before reasoning about what it shows**; one repeated sweep on day one would
+have caught it.
+
+The camera read its frames with `getframe`, which samples the on-screen OpenGL
+framebuffer. The same configuration gave 19.4 cm then 25.7 cm on the worst
+seed. A frame-hash test found no stale frames *within* a run, but hashing the
+whole frame sequence across two runs showed seed 14 producing different
+images for the same poses — genuine run-to-run rendering variance that flipped
+near-threshold detections and moved the freeze point. Switching the renderer
+to `print(fig,'-RGBImage')` (offscreen, deterministic; calibrated to
+sub-pixel) made runs reproducible. The apparent tails vanished. What survives
+is a simpler story, below.
+
 ### What I built
 
-A bottom camera that lets the HornetXII AUV see the seafloor, find a red cube on it, and
-settle over it. The camera is a software render: a hidden MATLAB figure draws the tiled
-seafloor and the cube once, then per frame orients a pinhole camera from the vehicle's
-NED pose (z-down) and grabs a 320×240 image. Two renderer fixes were required: MATLAB's
-graphics camera is horizontally mirrored versus the NED convention (`fliplr` in `render`),
-and the first `getframe` after a camera move can return a stale frame (warm-up discard;
-frame scripts additionally verify against the geometric cube projection). Intrinsics are
-calibrated so the render's true focal length matches the model — `camva` is MATLAB's
-vertical view angle, and it was set so the render reproduces the design `fx=160`, verified
-to 0.06 px with a marker at a known 0.6 m offset.
+A bottom camera that lets the HornetXII AUV see the seafloor, find a red cube
+on it, and settle over it. The camera is a software render: a hidden MATLAB
+figure draws the tiled seafloor and the cube once, then per frame orients a
+pinhole camera from the vehicle's NED pose (z-down) and grabs a 320×240 image
+(now via deterministic `print`, not `getframe`). Two renderer fixes were
+required: MATLAB's graphics camera is horizontally mirrored versus the NED
+convention (`fliplr`), and the render must reproduce the design focal length —
+`camva` is MATLAB's vertical view angle, set so the render matches `fx=160`,
+verified to sub-pixel with markers at known offsets.
 
-The perception→guidance pipeline is: **detection → gated back-projection → EMA → freeze**.
+The perception→guidance pipeline is **detection → gated back-projection → EMA
+→ freeze**:
 
-- **Detection** (`detect_red_blob.m`): a ratio mask `R>1.6G, R>1.6B` with a floor of
-  `R>80` finds the red blob and returns its pixel centroid. No toolbox functions. A
-  connected-component upgrade was never needed (no two-blob failure occurred).
-- **Back-projection** (`backproject_to_floor.m`): the pixel, the calibrated intrinsics,
-  the camera pose, and the known horizontal plane define exactly one NED point. The ray
-  through the pixel is rotated into NED and intersected with `z = 1.85` (the cube-CENTRE
-  depth, not the floor — the centroid sits on the cube's top face, half a cube-side above
-  the floor, so intersecting the floor overestimates range).
-- **Nadir gate** (`mission_step.m`): only near-image-centre samples feed the estimate.
-  Off-nadir samples carry a top-face parallax bias that grows with viewing angle; they
-  still count toward "cube seen" (the FSM transitions), they just never corrupt the
-  position.
+- **Detection** (`detect_red_blob.m`): a ratio mask `R>1.6G, R>1.6B` with a
+  floor of `R>80` finds the red blob and returns its pixel centroid. No
+  toolbox functions.
+- **Back-projection** (`backproject_to_floor.m`): the pixel, the calibrated
+  intrinsics, the camera pose, and the known horizontal plane define exactly
+  one NED point. The ray is intersected with `z = 1.85` — the cube-CENTRE
+  depth, not the floor — because the detected centroid sits on the cube's top
+  face, half a cube-side above the floor; intersecting the floor overestimates
+  range. **The parallax correction is the headline estimation result, and it
+  survives the renderer fix: under the deterministic renderer the near-nadir
+  bias is 2.4 cm at the floor plane and sub-cm (0.6 cm) at the cube-centre
+  plane.**
+- **Nadir gate** (shipped): only samples within 0.45×image-width of the image
+  centre feed the estimate. Off-nadir samples carry an error-amplification
+  bias that grows with viewing angle (the off-nadir slope is real, ~0.001
+  m/px, and survives the renderer fix); they still count toward "cube seen",
+  they just never corrupt the position. An alternative, more principled
+  `cos^2` inverse-variance weighting (admit every sample scaled by its
+  quality) is implemented behind `P.use_weighting` and is statistically
+  indistinguishable from the gate under the deterministic renderer — it did
+  not earn its place once the measurement was clean, so the gate ships.
 - **EMA + freeze**: accepted samples smooth into an exponential moving average
-  (`ema=0.30`). Once ≥10 near-nadir samples exist AND the vehicle is within 0.2 m
-  horizontally, the estimate locks to the **mean of the last 10** back-projections.
-  Freezing is what makes the real vehicle settle: a live estimate depends on attitude,
-  and deceleration pitch at 1.2 m altitude shifts the floor intersection ~10 cm, which
-  re-commands acceleration and rings the (zero-damping) plant.
+  (`ema=0.30`). Once ≥10 near-nadir samples exist AND the vehicle is within
+  0.2 m horizontally, the estimate locks to the **mean of the last 10**
+  back-projections. Freezing is what makes the real vehicle settle: a live
+  estimate depends on attitude, and deceleration pitch at 1.2 m altitude
+  shifts the floor intersection ~10 cm, which re-commands acceleration and
+  rings the (zero-damping) plant.
 
-Guidance is a three-state FSM in `mission_step.m`: **SWEEP** (boustrophedon over the
-±6 m box, 1.8 m track spacing < 0.7× the ~3 m swath at 1.5 m altitude) → **SERVO** (drive
-to the frozen estimate at settle altitude) → **HOLD** (latched). The search box is ±6 m
-because the seed draws the cube uniformly there and the floor spans ±10 m, leaving 4 m of
-margin.
-
-**"Found it and aligned"** is made precise in `aligned()`: 15 of the last 20 frames valid,
-a finite estimate, within 10 cm of it horizontally, horizontal speed under 5 cm/s, altitude
-held within 10 cm, all for 3 s (the settle hold). That is the definition the challenge
-asked for.
+Guidance is a three-state FSM in `mission_step.m`: **SWEEP** (boustrophedon
+over the ±6 m box, 1.8 m track spacing < 0.7× the ~3 m swath at 1.5 m
+altitude) → **SERVO** (drive to the frozen estimate at settle altitude) →
+**HOLD** (latched). **"Found it and aligned"** is precise in `aligned()`: 15
+of the last 20 frames valid, a finite estimate, within 10 cm of it
+horizontally, speed under 5 cm/s, altitude held within 10 cm, all for 3 s.
 
 ### What I tried that didn't work
 
-- **The vehicle converged but never settled** (first Simscape attempt): it rang ±0.8 m
-  around the cube and never latched HOLD, while the offline harness (no attitude) latched
-  every time. Diagnosis: back-projection depends on attitude; the moving estimate
+- **The renderer itself** — the biggest one. `getframe` made the measurement
+  non-repeatable, fabricated a bimodal error split and a long tail, and
+  motivated the weighting work. Fixed by the deterministic `print` renderer;
+  the tails disappeared and the gate/weighting comparison became a dead heat.
+- **The vehicle converged but never settled** (first Simscape attempt): it
+  rang around the cube and never latched HOLD while the no-attitude harness
+  latched every time. Back-projection depends on attitude; a moving estimate
   re-commanded acceleration into the undamped plant. Fix: freeze the estimate.
-- **The freeze regressed offline accuracy** (median 2 → 6.9 cm): freezing the
-  instantaneous EMA discarded the averaging, and freezing early captured off-nadir-biased
-  samples. Fixed two ways: lock the *mean of the last 10* back-projections, and set the
-  back-projection plane to the cube centre (a bias-vs-off-nadir scatter showed a 2.4 cm
-  constant intercept at the floor plane vs 0.3 cm at the cube-centre plane).
-- **A tighter nadir gate (0.30×width) starved the estimate** and dropped latch rate to
-  16/20; 0.45×width restored 20/20.
-- **Video Viewer / image signals**: avoided entirely — the image never becomes a Simulink
-  signal (a documented silent sim-killer and an unlicensed toolbox).
+- **The freeze regressed offline accuracy**: freezing early captured biased
+  samples. Fixed by locking the *mean of the last 10* back-projections and
+  setting the back-projection plane to the cube centre (the bias-vs-off-nadir
+  scatter, now confirmed under the deterministic renderer).
+- **A tighter nadir gate (0.30×width) starved the estimate** (measured under
+  the old renderer); 0.45×width restores 20/20.
+- **A harness attitude model**: added to reproduce the Simscape pre-freeze
+  ring. The acceptance test failed — the harness showed a weakly-damped plant
+  oscillation, not the attitude coupling; with the measured pitch gain the
+  coupling loop gain (~0.17) is too low against Simscape's (~1.3). Reported
+  as a fail, not a pass.
+- **Video Viewer / image signals**: avoided — the image never becomes a
+  Simulink signal (a documented silent sim-killer and an unlicensed toolbox).
 
 ### Result
 
-Offline 20-seed sweep: **20/20 latch, median 3.2 cm, max 8.3 cm**. Two Simscape runs
-(300 s, 320×240) — seed 2 (worst offline cluster) and seed 19 (best): both
-SWEEP→SERVO→HOLD, frozen estimate within 2.3 cm of truth, vehicle settles to ~2.4 cm and
-holds. The offline distribution is bimodal (13 seeds ≤4.1 cm, 6 at 6.9–8.3 cm); the split
-is set by whether the estimate freezes near-nadir.
+Offline (deterministic renderer, shipped gate): **20/20 latch, median 2.9 cm,
+max 3.4 cm** (seeds 1-20), holdout 21-40: median 2.9 cm, max 3.3 cm. Three
+Simscape runs (300 s, 320×240) — seeds 2, 19 (gate) and seed 5 (weighting,
+pre-flag) — all SWEEP→SERVO→HOLD, frozen estimate within ~2.2 cm of truth,
+vehicle settles and holds. The bimodal split that dominated the earlier
+analysis was a renderer artifact; the parallax correction is the real fix.
 
 ### What I'd do with two more weeks
 
-1. **Steer toward off-nadir sightings during SWEEP.** The bearing to the cube is far less
-   parallax-biased than the range; curving the track toward a side-sighting would cut
-   search time instead of waiting for the lawnmower to bring the cube near-nadir.
-2. **A nadir-weighted mean at freeze** to collapse the bimodal error into the clean
-   cluster (the stated fix for the remaining limitation).
-3. **A proper rendering path** (an off-line renderer or recorded image set) instead of
-   `getframe`, which is flaky and presentation-only.
-4. **Revisit the audit's zeroed added-mass and linear damping** now that a mission works —
-   they are why the vehicle rings near hover and why the harness and plant diverge.
+1. **A physically motivated harness.** The loop-gain arithmetic (measured pitch
+   gain × audited inner-loop P=30) says the harness under-represents the
+   attitude coupling; a plant whose loop gain matches Simscape's would be
+   worth tuning against.
+2. **Revisit the audit's zeroed added-mass and linear damping** — they are why
+   the vehicle rings near hover and why the harness and plant diverge.
+3. **Steer toward off-nadir sightings during SWEEP** — the bearing to the cube
+   is less biased than the range; curving the track would cut search time.
 
 ### Model audit (not fixed, by design)
 
-Zeroed added mass and linear damping (L34/L37), a 5.8 N net buoyancy compensated by
-feedforward, outer-loop PDs with a silently-ignored I gain, and a 100-tile floor named
-1–110 (row-7 numbering skip). Retuning is out of scope; the undamped plant is documented
-as the root of the near-hover ring.
+Zeroed added mass and linear damping (L34/L37), a 5.8 N net buoyancy
+compensated by feedforward, outer-loop PDs with a silently-ignored I gain, and
+a 100-tile floor named 1–110. Retuning is out of scope; the undamped plant is
+the root of the near-hover ring.
 
 ### Reproduce
 
 ```matlab
 addpath('sim');
-offline_sim(1:20, 600)          % 20-seed sweep -> out/sweep_offline.csv (~50 s)
+offline_sim(1:20, 600)          % 20-seed sweep, gate (shipped)
 run_simscape_seed(2, 300)       % Simscape seed 2 -> out/run_seed2.mat (~10 min)
 run_simscape_seed(19, 300)      % Simscape seed 19 -> out/run_seed19.mat
 make_deliverables               % plots + six frames from the mlog traces
 ```
 
-Manual (GUI) insertion of the two blocks: see `notes/model_edits.md`.
+Model wiring: `tools/apply_mods.m` (idempotent; see `sim/build_mission_blocks.m`).
 
 
 

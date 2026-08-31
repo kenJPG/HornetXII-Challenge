@@ -32,7 +32,7 @@ function fit_pitch_gain()
     fprintf('fit R^2 = %.3f, n = %d (seeds 2,19 committed)\n', r2, numel(tilt_deg));
 
     % ---- plot 2: tilt vs accel scatter + fitted line
-    figure('Visible','off','Color','w','Position',[100 100 640 480]);
+    fh = figure('Visible','off','Color','w','Position',[100 100 640 480]);
     scatter(abs(a_est), tilt_deg, 4, 'k', 'filled'); hold on;
     ax = gca; ax.FontSize = 11;
     xl = [0 max(abs(a_est))*1.05];
@@ -41,7 +41,8 @@ function fit_pitch_gain()
     title(sprintf('tilt vs accel (seeds 2, 19): gain = %.2f deg/(m/s^2), R^2 = %.2f', ...
         rad2deg(c(1)), r2), 'FontSize', 12);
     grid on;
-    saveas(gcf, fullfile(outdir,'pitch_gain_fit.png'));
+    force_light_axes(fh);
+    saveas(fh, fullfile(outdir,'pitch_gain_fit.png'));
     fprintf('wrote out/experiments/pitch_gain_fit.png\n');
     fprintf('SAVE pitch_gain %.4f\n', c(1));
 end

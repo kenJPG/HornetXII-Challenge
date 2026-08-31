@@ -1,14 +1,13 @@
-function diag_run()
+function diag_run(f)
 %DIAG_RUN  Offline diagnosis of a Simscape mlog trace.
 %   Loads out/run_seedN.mat, prints the SERVO settling metrics called for
 %   by the diagnosis protocol, and writes a diagnostic plot.
     addpath(genpath('src'));
     addpath('sim');
-    f = 'out/run_seed2.mat';
-    if nargin > 0, f = varargin{1}; end
+    if nargin < 1 || isempty(f), f = 'out/run_seed2.mat'; end
     S = load(f); m = S.S.m;
     t = m(:,1); pos = m(:,2:4); vel = m(:,5:7); quat = m(:,8:11);
-    valid = m(:,12); tgt = m(:,13:15); sp = m(:,16:18); mode = m(:,19);
+    valid = m(:,12); tgt = m(:,15:17); sp = m(:,18:20); mode = m(:,21);
 
     err   = vecnorm(pos(:,1:2) - sp(:,1:2), 2, 2);
     speed = vecnorm(vel(:,1:2), 2, 2);
@@ -46,6 +45,7 @@ function diag_run()
     end
     legend({'pos-setpoint err','horizontal speed','target-est. movement'},'Location','northwest');
     xlabel('t (s)'); ylim([0 ymax]); grid on; title(sprintf('seed 2, modes %s', mat2str(unique(mode)')));
+    force_light_axes(fh);
     print(fh, 'out/diag_seed2.png', '-dpng');
     fprintf('plot -> out/diag_seed2.png\n');
 end

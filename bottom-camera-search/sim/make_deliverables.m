@@ -39,6 +39,7 @@ function make_deliverables()
         xlabel('north x (m)'); ylabel('east y (m)'); grid on; axis equal;
         legend({'sweep path','vehicle','cube','sweep','servo','hold','start','end'},'Location','best');
         title(sprintf('seed %d: NED trajectory', s));
+        force_light_axes(fh);
         print(fh, sprintf('out/plot_traj_seed%d.png', s), '-dpng'); close(fh);
 
         % ---- plot 2: detection validity + pixel centroid vs time
@@ -51,6 +52,7 @@ function make_deliverables()
         xlabel('t (s)'); ylabel('pixel centroid'); grid on;
         legend({'u','v'},'Location','best');
         title(sprintf('seed %d: detection validity and pixel centroid vs time', s));
+        force_light_axes(fh);
         print(fh, sprintf('out/plot_detect_seed%d.png', s), '-dpng'); close(fh);
 
         % ---- plot 3: estimate converging on truth
@@ -60,6 +62,7 @@ function make_deliverables()
         xlabel('t (s)'); ylabel('estimated cube x,y (m)'); grid on;
         legend({'est x','est y','truth x','truth y'},'Location','best');
         title(sprintf('seed %d: estimated cube position converging on truth (%.2f, %.2f)', s, cube(1), cube(2)));
+        force_light_axes(fh);
         print(fh, sprintf('out/plot_est_seed%d.png', s), '-dpng'); close(fh);
 
         % ---- six frames: first detection / mid-servo / settled

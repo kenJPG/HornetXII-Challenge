@@ -58,7 +58,7 @@ function bias_diag(seed, plane_z)
         plot(rr, polyval(c, rr), 'r-');
         xlabel('off-nadir offset (px)'); ylabel('back-projection error vs cube (m)');
         title(sprintf('seed %d: slope=%.5f m/px, intercept=%.4f m', seed, c(1), c(2)));
-        grid on; print(fh, sprintf('out/bias_seed%d.png', seed), '-dpng');
+        grid on; force_light_axes(fh); print(fh, sprintf('out/bias_seed%d.png', seed), '-dpng');
         fprintf('plot -> out/bias_seed%d.png\n', seed);
     end
 end

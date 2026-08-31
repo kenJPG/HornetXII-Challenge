@@ -17,7 +17,7 @@ function make_config_compare()
             'pitch + cos^2 weighting\nseeds 1-20','pitch + gate\nseeds 21-40 (holdout)', ...
             'pitch + cos^2 weighting\nseeds 21-40 (holdout)'};
 
-    figure('Visible','off','Color','w','Position',[80 80 760 460]);
+    fh = figure('Visible','off','Color','w','Position',[80 80 760 460]);
     hold on;
     for i = 1:numel(cfg)
         x = i; d = sort(cfg{i}); n = numel(d);
@@ -40,7 +40,8 @@ function make_config_compare()
     ylabel('final |estimate - cube| (m)');
     title('Config comparison under the deterministic print renderer', 'FontSize', 12);
     grid on;
-    saveas(gcf, fullfile(od,'config_compare.png'));
+    force_light_axes(fh);
+    saveas(fh, fullfile(od,'config_compare.png'));
 
     fprintf('shipped gate 1-20:  med %.2f  max %.2f cm | old harness med %.2f max %.2f cm\n', ...
         median(g)*100, max(g)*100, median(o)*100, max(o)*100);

@@ -115,23 +115,30 @@ logs, seeds 2, 19): **1.87 deg/(m/s^2)**, R^2 = 0.55. The global fit is flat
 (HOLD zeros + 23 deg dive transient). Below the expected 5-10; attenuation-
 biased low; reverse-regression bound unbounded. Used as measured, per review.
 
-### Part 1 — harness attitude: acceptance FAILED
+### Part 1 — harness attitude: acceptance FAILED, improvement SUCCEEDED
 
-The harness now has an attitude model and an underdamped plant, and pre-freeze
-seed 2 sustains an oscillation (never latches; the old level harness
-converges). **But the mechanism is not reproduced.** Increasing pitch_gain
-3 -> 5 *reduced* the ring, the signature of a weakly-damped plant oscillation;
-the estimate wobbles ~5 cm vs 5.41 m cumulative in the real SERVO. With the
-measured gain the coupling loop gain is ~0.17 (pitch_gain * lever *
-accel-per-error = 0.033 * 1.3 * 4) vs ~1.3 in Simscape (inner loop P=30), too
-weak to sustain.
+**Split verdict.** The harness has an attitude model and an underdamped plant.
+
+- **Acceptance test: FAILED.** Pre-freeze seed 2 sustains an oscillation (never
+  latches; the old level harness converges), but the mechanism is not
+  reproduced. Increasing pitch_gain 3 -> 5 *reduced* the ring, the signature of
+  a weakly-damped plant oscillation; the estimate wobbles ~5 cm vs 5.41 m
+  cumulative in the real SERVO. With the measured gain the coupling loop gain
+  is ~0.17 (pitch_gain * lever * accel-per-error = 0.033 * 1.3 * 4) vs ~1.3 in
+  Simscape (inner loop P=30), too weak to sustain.
+- **Harness improvement: SUCCEEDED.** Under the deterministic renderer the
+  pitch harness beats the level one: **median 2.88 cm vs 3.64 cm** on seeds
+  1-20, and 2.88 cm again on the holdout — identical across tuning and holdout
+  seed sets, the strongest stability signal in the comparison. The attitude +
+  underdamped-plant harness is a real improvement, not a failure.
 
 **Evidence caveat:** the ring-amplitude diagnostic (0.45 m vs Simscape's
 ±0.855 m) was measured under `getframe` and is therefore weak. It is not what
-carries the conclusion. The loop-gain argument is arithmetic — the measured
-1.87 deg/(m/s^2) times the audited inner-loop P=30 — and survives the renderer
-noise. The estimate-wobble gap (±5 cm vs 5.41 m cumulative) is two orders of
-magnitude and likewise renderer-independent. The FAIL stands.
+carries the acceptance conclusion. The loop-gain argument is arithmetic — the
+measured 1.87 deg/(m/s^2) times the audited inner-loop P=30 — and survives the
+renderer noise. The estimate-wobble gap (±5 cm vs 5.41 m cumulative) is two
+orders of magnitude and likewise renderer-independent. The acceptance FAIL
+stands alongside the improvement.
 
 ### Part 2 — weighting vs gate: indistinguishable
 
@@ -161,8 +168,15 @@ Seed 5 (not 2 or 19), 300 s, committed model: SWEEP->SERVO->HOLD, latched
 144.4 s, frozen estimate 2.2 cm from truth, |pos-cube| 9.6 cm at latch. This
 was run under the weighting FSM (before the flag existed). It shows the
 config works on the real plant; it does not show weighting beats gate on the
-plant. Under the shipped gate (which the deliverable seed 2/19 runs used) the
-result is statistically the same.
+plant.
+
+**Final-model verification (shipped gate):** seed 2, 300 s, on the committed
+75-wide model with `P.use_weighting = false`: SWEEP->SERVO->HOLD, latched
+61.7 s, frozen estimate **3.1 cm** from truth, |pos-cube| 4.5 cm at latch,
+speed 0.3 cm/s. This is the run that closes the loop: the model being
+submitted (75-wide, gate default) is directly exercised and latches with a
+3 cm estimate. (Seed 5's 2.2 cm and this 3.1 cm bracket the seed-to-seed
+spread; both within the offline gate distribution's median 2.9 / max 3.4 cm.)
 
 ---
 

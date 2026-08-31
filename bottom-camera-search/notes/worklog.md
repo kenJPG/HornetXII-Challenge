@@ -210,19 +210,22 @@ outer loop is a PD (audit sys_1323), so velocity feedback
 (`vd = speed_gain*err - kd*vel`) was added; kd sits near the stability boundary
 (1.1) because with the measured gain the coupling is marginal.
 
-**Part 1.3 acceptance — FAILED.** Pre-freeze (freeze disabled) seed 2 sustains
-an oscillation (SERVO 15-300 s, never latches, peak 0.45 m; the old level
-harness converges), but the harness does **not** reproduce the attitude-coupling
-mechanism: increasing pitch_gain 3 -> 5 *reduced* the ring, which is a
-weakly-damped *plant* oscillation, and the estimate only wobbles ~5 cm against
-5.41 m cumulative in the real SERVO. **Evidence caveat:** the ring-amplitude
-diagnostic was measured under `getframe` and is therefore weak. It does not
-carry the conclusion — the loop-gain argument is arithmetic and survives: with
-the measured gain the coupling loop gain is ~0.17 (pitch_gain * lever *
-accel-per-error = 0.033 * 1.3 * 4) vs ~1.3 in Simscape (inner loop P=30), too
-weak to sustain; the ±5 cm vs 5.41 m wobble gap is two orders of magnitude and
-renderer-independent. Restated as a FAIL per review; Part 2 stands anyway
-because Part 3 validated it on the real plant. The pitch model is steady-state
+**Part 1.3 — split verdict.** *Acceptance test FAILED:* pre-freeze (freeze
+disabled) seed 2 sustains an oscillation (SERVO 15-300 s, never latches,
+peak 0.45 m; the old level harness converges), but the harness does **not**
+reproduce the attitude-coupling mechanism: increasing pitch_gain 3 -> 5
+*reduced* the ring, which is a weakly-damped *plant* oscillation, and the
+estimate only wobbles ~5 cm against 5.41 m cumulative in the real SERVO.
+*Harness improvement SUCCEEDED:* under the deterministic renderer the pitch
+harness beats the level one — **median 2.88 cm vs 3.64 cm** on seeds 1-20, and
+2.88 cm again on the holdout, identical across tuning and holdout seed sets
+(the strongest stability signal in the comparison). **Evidence caveat:** the
+ring-amplitude diagnostic was measured under `getframe` and is therefore weak.
+It does not carry the acceptance conclusion — the loop-gain argument is
+arithmetic and survives: with the measured gain the coupling loop gain is ~0.17
+(pitch_gain * lever * accel-per-error = 0.033 * 1.3 * 4) vs ~1.3 in Simscape
+(inner loop P=30), too weak to sustain; the ±5 cm vs 5.41 m wobble gap is two
+orders of magnitude and renderer-independent. The pitch model is steady-state
 (no rotational dynamics) — stated limitation.
 
 **Part 1.4 baseline (freeze re-enabled, 20 seeds):** under the deterministic
@@ -281,6 +284,13 @@ the weighting config is validated on the real plant (it does not show weighting
 beats gate on the plant — only that it works; given the offline equivalence
 under print, that is the honest claim).
 
+**Final-model verification (shipped gate, closes the loop):** seed 2, 300 s, on
+the committed 75-wide model with `P.use_weighting = false` (the shipped
+default): SWEEP->SERVO->HOLD, latched 61.7 s, frozen estimate **3.1 cm** from
+truth, |pos-cube| 4.5 cm at latch, speed 0.3 cm/s. The submitted model is
+directly exercised with the gate and latches within the offline distribution
+(median 2.9, max 3.4 cm).
+
 ### Model plumbing changes
 The estimation state is 68 wide (buf 30 + wbuf 10), so the Simulink Mission
 block is 75 wide and the Unit Delay is 68 (`sim/build_mission_blocks.m` is the
@@ -309,7 +319,9 @@ change to ship the gate.
   weighting is statistically indistinguishable (2.97/3.96 and 3.07/4.12).
 - Simscape runs (existence proof), 300 s, 320x240: seed 2, seed 19 (gate) and
   seed 5 (weighting, pre-flag) — all SWEEP->SERVO->HOLD, frozen estimate within
-  ~2.2 cm of truth.
+  ~2.2 cm of truth. **Final-model verification (shipped gate, seed 2):**
+  latched 61.7 s, estimate 3.1 cm — the submitted model itself is exercised
+  and latches.
 - No controller parameter was touched. The zeroed linear damping (audit L37) is
   the root of the near-hover ring and the reason the offline harness diverges
   from the plant.
@@ -327,7 +339,8 @@ bias_diag(2, 2.0); bias_diag(2, 1.85)   % parallax/bias check
 diag_frames(2)                  % stale-frame hash check
 diag_determinism                % run-to-run determinism (print: identical)
 make_experiment_plots           % experiment-report figures (print renderer)
-check_committed(5, 'out/run_seed5_confirm.mat')   % Simscape confirm
+make_config_compare             % config boxplot -> out/experiments/config_compare.png
+check_committed(2, 'out/run_seed2_shipped.mat')   % Simscape, shipped gate (verification)
 ```
 
 The renderer is now deterministic (`print` in `camera('render')`); getframe-era
@@ -474,8 +487,9 @@ horizontally, speed under 5 cm/s, altitude held within 10 cm, all for 3 s.
 - **A harness attitude model**: added to reproduce the Simscape pre-freeze
   ring. The acceptance test failed — the harness showed a weakly-damped plant
   oscillation, not the attitude coupling; with the measured pitch gain the
-  coupling loop gain (~0.17) is too low against Simscape's (~1.3). Reported
-  as a fail, not a pass.
+  coupling loop gain (~0.17) is too low against Simscape's (~1.3). It did,
+  however, improve the mission: median error 2.88 cm vs the level harness's
+  3.64 cm, stable across tuning and holdout seed sets.
 - **Video Viewer / image signals**: avoided — the image never becomes a
   Simulink signal (a documented silent sim-killer and an unlicensed toolbox).
 

@@ -267,9 +267,11 @@ axes leaves the OS title-bar strip in the print, widening the horizontal FOV
 Calibration held to sub-pixel (320x240 +0.3 px, 160x120 +0.1 px); determinism
 verified (seeds 2, 14 give identical hashes and errors across runs).
 **Scoped claim:** under print, the tails that were actually re-run (old harness
-1-20, gate 1-20 and 21-40, weighting 1-20 and 21-40) all disappear — the
-instrument was fabricating the bimodal split and the tails that motivated the
-work.
+1-20, gate 1-20 and 21-40, weighting 1-20 and 21-40) all disappear. The
+confirmed getframe non-determinism plausibly explains this via freeze
+amplification (a perturbed sample locked in at the freeze instant), but that
+link is inferred, not demonstrated; print also differs in rasterisation and
+anti-aliasing, so some of the change may be image quality.
 
 ### Part 3 — Simscape confirmation
 Seed 5 (not 2 or 19), 300 s, committed model, final weighting config:
@@ -293,9 +295,11 @@ change to ship the gate.
 
 - **Headline:** a non-deterministic renderer (`getframe`) produced apparent
   structure — a bimodal split and a long tail — that motivated the weighting
-  work. Fixing the instrument (deterministic `print` rendering) removed the
-  structure; the parallax fix is the real estimation result and is confirmed
-  under print. Lesson: verify a measurement repeats before reasoning about it.
+  work. The non-determinism is confirmed and plausibly explains the tail via
+  freeze amplification, but that link is inferred, not demonstrated; the
+  deterministic renderer is preferred regardless. The parallax fix is the real
+  estimation result, confirmed under print. Lesson: verify a measurement
+  repeats before reasoning about it.
 - **Bias/parallax (deterministic print renderer, seed 2):** intercept 0.0240 m
   at the floor plane vs -0.0057 m at the cube-centre plane; off-nadir slope
   0.0006-0.0010 m/px (real, not a renderer artifact).
@@ -380,11 +384,15 @@ tolerance, and the vehicle's own 10 cm aligned radius dwarfs the difference.
 ### The headline
 
 A non-deterministic renderer produced apparent structure in the error
-distribution — a bimodal split and a long tail — which motivated two rounds of
-algorithm work. Fixing the instrument removed the structure and showed both
-changes were unnecessary. The lesson: **verify that a measurement repeats
-before reasoning about what it shows**; one repeated sweep on day one would
-have caught it.
+distribution — a bimodal split and a long tail — that motivated two rounds of
+algorithm work. The non-determinism is confirmed (getframe gives different
+frames across runs on at least one seed, seed 14) and plausibly explains the
+tail through freeze amplification, but that link is inferred, not demonstrated:
+a perturbed frame is ~0.4 mm of shift, two orders of magnitude below the ~4 cm
+gap, and print also differs from getframe in rasterisation and anti-aliasing.
+The deterministic renderer is preferred regardless. The lesson stands on its
+own: **verify that a measurement repeats before reasoning about what it
+shows**; one repeated sweep on day one would have caught it.
 
 The camera read its frames with `getframe`, which samples the on-screen OpenGL
 framebuffer. The same configuration gave 19.4 cm then 25.7 cm on the worst
@@ -393,8 +401,7 @@ whole frame sequence across two runs showed seed 14 producing different
 images for the same poses — genuine run-to-run rendering variance that flipped
 near-threshold detections and moved the freeze point. Switching the renderer
 to `print(fig,'-RGBImage')` (offscreen, deterministic; calibrated to
-sub-pixel) made runs reproducible. The apparent tails vanished. What survives
-is a simpler story, below.
+sub-pixel) made runs reproducible. What survives is a simpler story, below.
 
 ### What I built
 
@@ -449,10 +456,11 @@ horizontally, speed under 5 cm/s, altitude held within 10 cm, all for 3 s.
 
 ### What I tried that didn't work
 
-- **The renderer itself** — the biggest one. `getframe` made the measurement
-  non-repeatable, fabricated a bimodal error split and a long tail, and
-  motivated the weighting work. Fixed by the deterministic `print` renderer;
-  the tails disappeared and the gate/weighting comparison became a dead heat.
+- **The renderer itself** — the biggest one. `getframe` was confirmed
+  non-deterministic across runs (seed 14), which plausibly explains the bimodal
+  error split and long tail via freeze amplification (inferred, not
+  demonstrated). Switched to the deterministic `print` renderer; the tails
+  disappeared and the gate/weighting comparison became a dead heat.
 - **The vehicle converged but never settled** (first Simscape attempt): it
   rang around the cube and never latched HOLD while the no-attitude harness
   latched every time. Back-projection depends on attitude; a moving estimate

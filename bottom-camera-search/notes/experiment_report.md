@@ -7,14 +7,25 @@ Not part of the submission. Written for a human catching up. Blunt > tidy.
 ## The headline
 
 **A non-deterministic renderer produced apparent structure in the error
-distribution — a bimodal split and a long tail — which motivated two rounds of
-algorithm work. Fixing the instrument removed the structure and showed both
-changes were unnecessary.**
+distribution — a bimodal split and a long tail — that motivated two rounds of
+algorithm work. The non-determinism is confirmed, and it plausibly explains the
+tail via freeze amplification; the deterministic renderer is preferred
+regardless.**
 
-The lesson, for the write-up: verify that a measurement repeats before
-reasoning about what it shows. One repeated sweep on day one would have caught
-it — the same configuration gave 19.4 cm then 25.7 cm, and nobody re-ran it
-until the renderer work.
+What is established: getframe is non-deterministic across runs on at least one
+seed (seed 14's frame sequences differ; error 0.0287 vs 0.0249 m), and
+switching to `print` reduced the worst-case error 8.33 -> 3.38 cm. What is
+**inferred, not demonstrated**: the causal link between them. A perturbed frame
+is ~0.4 mm of projection shift — two orders of magnitude below the ~4 cm
+bimodal gap — and the amplification mechanism (a perturbed sample landing at
+the freeze instant and being locked in) is plausible but untested. Print and
+getframe also differ in rasterisation and anti-aliasing, not only repeatability,
+so part of the change may be image quality rather than determinism.
+
+The lesson stands on its own and does not depend on the causal claim: **verify
+that a measurement repeats before reasoning about what it shows.** One repeated
+sweep on day one would have caught it — the same configuration gave 19.4 cm
+then 25.7 cm, and nobody re-ran it until the renderer work.
 
 ---
 
@@ -218,6 +229,11 @@ All offline plots use the deterministic print renderer.
    real but weak (R^2 0.55); HOLD zeros and the dive dominate the global fit.
 3. `error_dist_by_config.png` — sorted per-seed error (print): old harness,
    pitch+gate, pitch+cos^2, holdout. The tails are gone from every config.
+4. `config_compare.png` — boxplot of all five print-renderer configs side by
+   side (shipped gate vs cos^2 vs old harness, tuning and holdout). Shipped
+   gate 1-20: median 2.88, max 3.38 cm; cos^2 1-20: 2.97, 3.96; old harness
+   1-20: 3.64, 3.91; holdout gate 21-40: 2.88, 3.29; holdout cos^2 21-40:
+   3.07, 4.12.
 4. `weight_vs_offset.png` — cos^2 weight vs the old hard gate step.
 5. `tuning_vs_holdout.png` — seeds 1-20 vs 21-40: both tight; median shifts
    while max holds (no overfit).
